@@ -16,7 +16,7 @@ import {
     CardDescription,
     CardTitle,
 } from "@/components/ui/card";
-import { SignInFlow } from "../../orgs/types";
+import { SignInFlow } from "../types";
 import {
     meetsPasswordRequirements,
     passwordRequirements,

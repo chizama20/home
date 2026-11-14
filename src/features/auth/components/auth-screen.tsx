@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react"
-import { SignInFlow } from "../../orgs/types"
+import { SignInFlow } from "../types"
 import { SignInCard } from "./sign-in-card";
 import { SignUpCard } from "./sign-up-card";
 

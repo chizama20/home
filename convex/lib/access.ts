@@ -1,6 +1,11 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
-import type { Doc, Id } from "../_generated/dataModel";
-import type { QueryCtx } from "../_generated/server";
+import {
+  customMutation,
+  customQuery,
+} from "convex-helpers/server/customFunctions";
+import { v } from "convex/values";
+import type { Doc, Id, TableNames } from "../_generated/dataModel";
+import { mutation, query, type QueryCtx } from "../_generated/server";
 import { appError } from "./errors";
 
 // The single place for permission checks (PLAN.md §5 rule 2).
@@ -56,4 +61,74 @@ export async function requireMember(
   }
   assertOrgActive(org);
   return { userId, member, org };
+}
+
+// requireMember plus role === "admin".
+async function requireAdmin(
+  ctx: QueryCtx,
+  orgId: Id<"orgs">,
+): Promise<{ userId: Id<"users">; member: Doc<"members">; org: Doc<"orgs"> }> {
+  const access = await requireMember(ctx, orgId);
+  if (access.member.role !== "admin") {
+    throw appError("FORBIDDEN", "Only admins can do this");
+  }
+  return access;
+}
+
+// Function builders for org data. Each consumes `orgId` from args, verifies
+// the caller through requireMember, and injects { userId, orgId, member, org }
+// into ctx. Handlers never see `orgId` in args; use ctx.orgId.
+const orgArgs = { orgId: v.id("orgs") };
+
+export const orgQuery = customQuery(query, {
+  args: orgArgs,
+  input: async (ctx, { orgId }) => {
+    const access = await requireMember(ctx, orgId);
+    return { ctx: { ...access, orgId }, args: {} };
+  },
+});
+
+export const orgMutation = customMutation(mutation, {
+  args: orgArgs,
+  input: async (ctx, { orgId }) => {
+    const access = await requireMember(ctx, orgId);
+    return { ctx: { ...access, orgId }, args: {} };
+  },
+});
+
+export const adminQuery = customQuery(query, {
+  args: orgArgs,
+  input: async (ctx, { orgId }) => {
+    const access = await requireAdmin(ctx, orgId);
+    return { ctx: { ...access, orgId }, args: {} };
+  },
+});
+
+export const adminMutation = customMutation(mutation, {
+  args: orgArgs,
+  input: async (ctx, { orgId }) => {
+    const access = await requireAdmin(ctx, orgId);
+    return { ctx: { ...access, orgId }, args: {} };
+  },
+});
+
+// Tables whose documents carry an orgId.
+type OrgOwnedTable = {
+  [T in TableNames]: Doc<T> extends { orgId: Id<"orgs"> } ? T : never;
+}[TableNames];
+
+// Fetches a doc by ID and proves it belongs to ctx.orgId. Missing and
+// other-org docs both throw NOT_FOUND so IDs can't be probed (ADR 0001).
+export async function getOwned<T extends OrgOwnedTable>(
+  ctx: QueryCtx & { orgId: Id<"orgs"> },
+  table: T,
+  id: Id<T>,
+): Promise<Doc<T>> {
+  const doc = await ctx.db.get(table, id);
+  // OrgOwnedTable guarantees orgId; TS can't narrow Doc<T> for a generic T.
+  const owner = (doc as unknown as { orgId: Id<"orgs"> } | null)?.orgId;
+  if (doc === null || owner !== ctx.orgId) {
+    throw appError("NOT_FOUND", "Not found");
+  }
+  return doc;
 }

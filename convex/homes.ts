@@ -1,0 +1,231 @@
+import { v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
+import type { QueryCtx } from "./_generated/server";
+import { adminMutation, getOwned, orgQuery } from "./lib/access";
+import { writeAudit } from "./lib/audit";
+import { appError } from "./lib/errors";
+import { canonicalizeTimezone } from "./lib/timezones";
+
+// An org has a handful of homes; create enforces this cap, so every scan of
+// active homes bounded by it sees them all.
+const MAX_HOMES = 100;
+const NAME_MIN = 2;
+const NAME_MAX = 80;
+const ADDRESS_MAX = 200;
+
+const homeFields = {
+  name: v.string(),
+  timezone: v.string(),
+  address: v.optional(v.string()),
+};
+
+type OrgCtx = QueryCtx & { orgId: Id<"orgs"> };
+
+// Trims and validates create/update input. Blank address means none.
+function cleanHomeInput(input: {
+  name: string;
+  timezone: string;
+  address?: string;
+}): { name: string; timezone: string; address?: string } {
+  const name = input.name.trim();
+  if (name.length < NAME_MIN || name.length > NAME_MAX) {
+    throw appError(
+      "VALIDATION",
+      `Home name must be ${NAME_MIN}–${NAME_MAX} characters`,
+    );
+  }
+  const timezone = canonicalizeTimezone(input.timezone);
+  if (timezone === null) {
+    throw appError(
+      "VALIDATION",
+      "Choose a valid time zone (e.g. America/Detroit)",
+    );
+  }
+  const address = input.address?.trim();
+  if (address !== undefined && address.length > ADDRESS_MAX) {
+    throw appError(
+      "VALIDATION",
+      `Address must be ${ADDRESS_MAX} characters or fewer`,
+    );
+  }
+  return {
+    name,
+    timezone,
+    ...(address ? { address } : {}),
+  };
+}
+
+// Up to `limit` active homes in the caller's org.
+async function getActiveHomes(
+  ctx: OrgCtx,
+  limit: number,
+): Promise<Doc<"homes">[]> {
+  return await ctx.db
+    .query("homes")
+    .withIndex("by_orgId_and_archivedAt", (q) =>
+      q.eq("orgId", ctx.orgId).eq("archivedAt", undefined),
+    )
+    .take(limit);
+}
+
+// getOwned, plus archived homes are NOT_FOUND.
+async function getActiveHome(
+  ctx: OrgCtx,
+  homeId: Id<"homes">,
+): Promise<Doc<"homes">> {
+  const home = await getOwned(ctx, "homes", homeId);
+  if (home.archivedAt !== undefined) {
+    throw appError("NOT_FOUND", "Not found");
+  }
+  return home;
+}
+
+// Active home names are unique per org, case-insensitively.
+function assertNameAvailable(
+  activeHomes: Doc<"homes">[],
+  name: string,
+  exceptHomeId?: Id<"homes">,
+): void {
+  const nameLower = name.toLowerCase();
+  const duplicate = activeHomes.some(
+    (h) => h._id !== exceptHomeId && h.name.toLowerCase() === nameLower,
+  );
+  if (duplicate) {
+    throw appError("CONFLICT", "A home with that name already exists");
+  }
+}
+
+// What the audit log records about a home.
+function snapshot(home: Doc<"homes">) {
+  return {
+    name: home.name,
+    timezone: home.timezone,
+    address: home.address,
+    archivedAt: home.archivedAt,
+  };
+}
+
+// Active homes in the caller's org, sorted by name. Any member.
+export const list = orgQuery({
+  args: {},
+  returns: v.array(
+    v.object({
+      _id: v.id("homes"),
+      name: v.string(),
+      timezone: v.string(),
+      address: v.optional(v.string()),
+    }),
+  ),
+  handler: async (ctx) => {
+    const homes = await getActiveHomes(ctx, MAX_HOMES);
+    return homes
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((home) => ({
+        _id: home._id,
+        name: home.name,
+        timezone: home.timezone,
+        address: home.address,
+      }));
+  },
+});
+
+// One active home in the caller's org. Any member.
+export const get = orgQuery({
+  args: { homeId: v.id("homes") },
+  returns: v.object({
+    _id: v.id("homes"),
+    name: v.string(),
+    timezone: v.string(),
+    address: v.optional(v.string()),
+  }),
+  handler: async (ctx, args) => {
+    const home = await getActiveHome(ctx, args.homeId);
+    return {
+      _id: home._id,
+      name: home.name,
+      timezone: home.timezone,
+      address: home.address,
+    };
+  },
+});
+
+export const create = adminMutation({
+  args: homeFields,
+  returns: v.id("homes"),
+  handler: async (ctx, args) => {
+    const fields = cleanHomeInput(args);
+    const activeHomes = await getActiveHomes(ctx, MAX_HOMES);
+    if (activeHomes.length >= MAX_HOMES) {
+      throw appError(
+        "CONFLICT",
+        "This org has reached the maximum number of homes",
+      );
+    }
+    assertNameAvailable(activeHomes, fields.name);
+    const homeId = await ctx.db.insert("homes", {
+      orgId: ctx.orgId,
+      ...fields,
+    });
+    await writeAudit(ctx, {
+      action: "homes.create",
+      table: "homes",
+      docId: homeId,
+      after: fields,
+    });
+    return homeId;
+  },
+});
+
+export const update = adminMutation({
+  args: { homeId: v.id("homes"), ...homeFields },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const home = await getActiveHome(ctx, args.homeId);
+    const fields = cleanHomeInput(args);
+    assertNameAvailable(
+      await getActiveHomes(ctx, MAX_HOMES),
+      fields.name,
+      home._id,
+    );
+    // Explicit undefined clears a removed address.
+    await ctx.db.patch("homes", home._id, {
+      name: fields.name,
+      timezone: fields.timezone,
+      address: fields.address,
+    });
+    await writeAudit(ctx, {
+      action: "homes.update",
+      table: "homes",
+      docId: home._id,
+      before: snapshot(home),
+      // address: fields.address overrides snapshot — cleanHomeInput omits the
+      // key when blank, so without this the old address would survive a clear.
+      after: { ...snapshot(home), ...fields, address: fields.address },
+    });
+    return null;
+  },
+});
+
+// Soft-deletes a home. An org always keeps at least one active home.
+export const archive = adminMutation({
+  args: { homeId: v.id("homes") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const home = await getOwned(ctx, "homes", args.homeId);
+    if (home.archivedAt !== undefined) {
+      throw appError("CONFLICT", "This home is already archived");
+    }
+    const activeHomes = await getActiveHomes(ctx, 2);
+    if (activeHomes.length < 2) {
+      throw appError("CONFLICT", "You can't archive your last home");
+    }
+    await ctx.db.patch("homes", home._id, { archivedAt: Date.now() });
+    await writeAudit(ctx, {
+      action: "homes.archive",
+      table: "homes",
+      docId: home._id,
+      before: snapshot(home),
+    });
+    return null;
+  },
+});

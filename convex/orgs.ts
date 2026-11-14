@@ -1,10 +1,15 @@
 import { v } from "convex/values";
+// Raw builders: orgs.create runs before the caller is a member, and
+// myMemberships/resolveSlug run before an orgId is known, so orgQuery /
+// orgMutation can't apply. Each handler still starts with requireUser.
+// eslint-disable-next-line no-restricted-imports
 import { mutation, query } from "./_generated/server";
 import {
   assertOrgActive,
   getActiveMember,
   requireUser,
 } from "./lib/access";
+import { writeAudit } from "./lib/audit";
 import { appError } from "./lib/errors";
 import { normalizeSlug, validateOrgName, validateSlug } from "./lib/slug";
 import { memberRoleValidator } from "./lib/validators";
@@ -57,11 +62,25 @@ export const create = mutation({
       status: "approved",
       createdBy: userId,
     });
-    await ctx.db.insert("members", {
+    const memberId = await ctx.db.insert("members", {
       orgId,
       userId,
       role: "admin",
       status: "active",
+    });
+    // No wrapper ctx yet; the new admin membership is the actor.
+    const auditCtx = { db: ctx.db, orgId, member: { _id: memberId } };
+    await writeAudit(auditCtx, {
+      action: "orgs.create",
+      table: "members",
+      docId: memberId,
+      after: { orgId, userId, role: "admin", status: "active" },
+    });
+    await writeAudit(auditCtx, {
+      action: "orgs.create",
+      table: "orgs",
+      docId: orgId,
+      after: { name, slug, status: "approved" },
     });
     return slug;
   },

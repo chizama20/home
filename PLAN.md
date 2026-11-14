@@ -9,21 +9,12 @@
 
 | | |
 |---|---|
-| **Current step** | **Step 2 — Sidebar shell** |
-| **Next action** | **Baba:** manual test of Step 2 (see "Waiting on Baba") |
-| **Then** | Baba commits Step 2 → Step 3 (Homes + audit + full access layer) starts with backend-demon |
+| **Current step** | **Step 3 — Homes + audit + full access layer** |
+| **Next action** | backend-demon builds Step 3 |
 | **Branch** | `develop` |
-| **Last commit** | `4349ed9` Step 1 — org creation |
+| **Last commit** | `bb5949f` Step 2 — sidebar shell |
 | **Blocked on** | nothing |
-| **Last updated** | Oct 11, 2026 |
-
-**Waiting on Baba**
-- Manual test of Step 2 (`bun dev`):
-  - every rail item routes (Dash, Shifts, Time, Residents, Team, Settings); `/<slug>` lands on `/<slug>/dash`
-  - staff account: no Team in rail/tab bar; typing `/<slug>/team` goes back to Dash
-  - 375px wide (DevTools): bottom tab bar, Settings in the account menu, nothing overflows
-  - theme: light by default, dark toggle in the account menu, no light flash on refresh in dark; dark auth card vs background still distinguishable
-- Then commit Step 2 (all checks green: tsc, lint, build; senior-architect approved)
+| **Last updated** | Nov 1, 2026 |
 
 ---
 
@@ -33,14 +24,13 @@
 |---|---|---|
 | 0 | Housekeeping (Google auth, proxy rename, tokens) | ✅ Done — `389b17b` |
 | 1 | Org admin creates an org | ✅ Done — `4349ed9` |
-| 2 | Sidebar shell | 🔨 **Current** |
-| 3 | Homes + audit + full access layer | ⬜ |
-| 4 | Team and invites | ⬜ |
-| 5 | Org approval | ⬜ |
+| 2 | Sidebar shell | ✅ Done — `bb5949f` |
+| 3 | Homes + audit + full access layer | 🔨 **Current** |
+| 4 | Org approval + pending screen | ⬜ |
+| 5 | Team and invites | ⬜ |
 | 6a | Shifts — model and week grid | ⬜ |
 | 6b | Shifts — publish and notify | ⬜ |
-| 6c | Shifts — open shifts and requests | ⬜ |
-| 7 | Availability and time off | ⬜ |
+| 6c | Shifts — open shifts and requests | ⬜ |,'
 | 8 | Time clock | ⬜ |
 | 9 | Timesheets | ⬜ |
 | 10 | Residents and launch readiness | ⬜ |
@@ -57,21 +47,42 @@ Legend: ✅ done · 🔨 in progress · ⬜ not started · ⛔ blocked
 | Who | Does | Edits files? |
 |---|---|---|
 | **Baba** | Decisions, credentials/env vars, manual click-through testing, approves commits | — |
-| **Claude (main session)** | Coordinates, runs agents, small chores, keeps this doc updated (never commits unless told) | Yes |
+| **Claude (main session)** | Coordinates, runs agents/skills, small chores, keeps this doc updated (never commits unless told) | Yes |
 | **backend-demon** | All Convex/backend code | Yes |
 | **frontend-god** | All UI | Yes |
 | **senior-architect** | Reviews each half before the next starts | No (read-only) |
+| **`research` skill** | Phase 0 — finds best viable/safe/secure/beautiful approaches | No |
+| **`domain-modeling` skill** | Phase 0 — models data shape and access patterns | No |
+| **`grilling` skill** | Phase 0 — stress-tests the approach before any code | No |
+| **Claude Docs** | Phase 0 — living step doc capturing decisions and grilling results | No |
+| **`tdd` skill** | Phase 2 — writes and runs the step's tests | No |
+| **`code-review` skill** | Phase 2 — reviews the full implementation | No |
 
-Agents live in `.claude/agents/` (local only, never committed).
+Agents live in `.claude/agents/` (local only, never committed). Skills invoked via `mattpocock-skills:<name>`.
 
 ### The loop for every step
 
-1. **backend-demon** builds the backend for the step
-2. **senior-architect** reviews it — *before* any UI is built
-3. **frontend-god** builds the UI against the backend's API
-4. **Baba** walks the Done-when list by hand
-5. **senior-architect** final review; typecheck, lint, build (and tests from Step 3) pass
-6. **Claude** ticks the boxes here, updates §0 and reports "ready to commit" — **Baba commits** (Claude commits only when told to)
+#### Phase 0 — Understand (before any code)
+
+1. **`mattpocock-skills:research`** — find the best viable, secure, and UI-beautiful approach for the step's key problems
+2. **`mattpocock-skills:domain-modeling`** — model the data shape and access patterns from the research
+3. **`mattpocock-skills:grilling`** — stress-test the model: edge cases, security holes, UX traps, performance risks
+4. **Claude Docs** — capture all findings in a living step doc (decision log, grilling results, open questions); link the doc in §14
+
+#### Phase 1 — Build
+
+5. **backend-demon** builds the backend for the step (informed by Phase 0 doc)
+6. **senior-architect** reviews it — *before* any UI is built
+7. **backend-demon** applies review fixes
+8. **frontend-god** builds the UI against the backend's API
+
+#### Phase 2 — Verify
+
+9. **`mattpocock-skills:tdd`** — write and run the step's tests
+10. **`mattpocock-skills:code-review`** — review the full implementation
+11. **Baba** walks the Done-when list by hand
+12. **senior-architect** final review; typecheck, lint, build, tests pass
+13. **Claude** ticks the boxes here, updates §0 and reports "ready to commit" — **Baba commits** (Claude commits only when told to)
 
 ### Rules
 
@@ -243,7 +254,25 @@ src/lib/errors.ts   shared error mapper: codes → friendly messages (also plain
 
 ---
 
-### Step 4 — Team and invites
+### Step 4 — Org approval + pending screen
+
+**User journey this step completes:** create org → submit for approval → pending screen (live-updating) → Baba approves → continues to `/onboarding/home`.
+
+- New orgs start `pending` (one-line change — check already lives in `requireMember`)
+- `myMemberships` returns org `status`; `resolveSlug` returns a tagged result (e.g. `{ kind: "inactive", status }`) instead of throwing `ORG_INACTIVE`, so `/` and `/[orgSlug]` render the pending screen instead of hitting the error boundary. Mutations keep throwing.
+- Add to `orgs`: `reviewedBy?`, `reviewedAt?`, `reviewNote?`, `by_status` index
+- Pending screen after org creation (not after home creation — approval comes first), updates live when approved
+- After approval, pending screen redirects to `/onboarding/home` to create the first home
+- `platformAdmins` table; `platform.grant` internal mutation from the CLI
+- `/admin/orgs`: list by status, approve, reject with note, suspend; rejected can resubmit
+
+**Done when:** pending org can't reach any `[orgSlug]` page · approval flips it live without refresh · approved org redirects to `/onboarding/home`
+
+---
+
+### Step 5 — Team and invites
+
+**Gated by Step 4** — invites only work once the org is approved.
 
 - Add dep: `resend`
 - `invites` table — store a hash of the token, never the token
@@ -259,19 +288,6 @@ src/lib/errors.ts   shared error mapper: codes → friendly messages (also plain
 - [ ] Accepting needs the token **and** a verified email matching the invite
 - [ ] No mutation can leave an org with zero active admins
 - [ ] Opening an invite link while signed out returns to the invite after sign-in
-
----
-
-### Step 5 — Org approval
-
-- New orgs start `pending` (one-line change — check already lives in `requireMember`)
-- `myMemberships` returns org `status`; `resolveSlug` returns a tagged result (e.g. `{ kind: "inactive", status }`) instead of throwing `ORG_INACTIVE`, so `/` and `/[orgSlug]` render the pending screen instead of hitting the error boundary. Mutations keep throwing.
-- Add to `orgs`: `reviewedBy?`, `reviewedAt?`, `reviewNote?`, `by_status` index
-- Pending screen after onboarding, updates live when approved
-- `platformAdmins` table; `platform.grant` internal mutation from the CLI
-- `/admin/orgs`: list by status, approve, reject with note, suspend; rejected can resubmit
-
-**Done when:** pending org can't reach any `[orgSlug]` page · approval flips it live without refresh
 
 ---
 
@@ -305,9 +321,101 @@ src/lib/errors.ts   shared error mapper: codes → friendly messages (also plain
 - Convex Professional + BAA, Resend BAA
 - Production deploy, backups reviewed, real-data migration plan, final security pass
 
-### Step 11 — Daily logs
-- Logs attach to a shift and a resident (after residents: every log is PHI)
-- Later twist (from Giv): required logs before clock-out
+### Step 11 — Daily logs (DWIHN Daily Progress Note)
+
+**Goal:** staff fill the DWIHN Daily Progress Note digitally; admin reviews; monthly PDF export for case managers and inspections.
+
+#### Tables
+
+```
+residentPlans          — monthly IPOS template per resident
+  orgId
+  residentId           Id<"residents">
+  homeId               Id<"homes">
+  effectiveMonth       "2026-04"
+  iposGoalsText        verbatim IPOS goals block (free text)
+  scCmName             SC/CM name for the header (can change month-to-month)
+  serviceType          "IDD" | "AMI"
+  createdBy            Id<"members">
+  createdAt
+
+planObjectives         — rows in a plan (C1-C11 and/or P1-P7)
+  orgId
+  planId               Id<"residentPlans">
+  residentId           Id<"residents">
+  serviceCode          "CLS" | "PC"
+  objectiveCode        "C1"…"C11" | "P1"…"P7"
+  description          per-resident text ("WILL LEARN TO KEEP CLEANLINESS…")
+  shifts               ("AM" | "PM" | "MN")[]   — which shifts this row appears in
+  defaultMinutes       number                    — preloaded for staff, editable
+  isActive             boolean
+
+dailyLogs              — one per resident per calendar day (lazy creation)
+  orgId
+  homeId               Id<"homes">
+  residentId           Id<"residents">
+  planId               Id<"residentPlans">       — which month's plan was active
+  date                 "2026-04-05"              — home-local date string, never UTC
+  status               "open" | "submitted" | "reviewed"
+  isLoa                boolean                   — resident on leave of absence that day
+  supervisorMemberId?  Id<"members">
+  supervisorSignedAt?  number
+  createdAt
+
+logEntries             — one per objective per shift per day
+  orgId
+  logId                Id<"dailyLogs">
+  residentId           Id<"residents">
+  shift                "AM" | "PM" | "MN"
+  serviceCode          "CLS" | "PC"
+  objectiveCode        "C1"…"C11" | "P1"…"P7"
+  minutes              number        — staff-adjusted from plan default
+  startTime            "07:00"       — home-local display string
+  endTime              "09:30"
+  taskId               "H"|"TC"|"M"|"PA"|"VP"|"HOH"|"R"|"I"|"ED"|"LOA"
+  narrativeText        string        — per entry; structured for PDF export
+  progressCode         "IP" | "DP" | "SP"
+  authorMemberId       Id<"members">
+  createdAt
+```
+
+Derived at read time (never stored): Total CLS Mins, Total PC Mins, CLS Hours, PC Hours.
+
+#### Key behaviors
+
+- **Lazy creation:** log materializes the moment the first staff member opens a resident's "Today's Log." No midnight cron. Pre-populated from the active monthly plan (all objectives, default minutes, shift assignments).
+- **Collaborative:** multiple staff fill the same log. AM staff fills AM entries; PM staff opens the same log later, sees AM entries, fills PM entries.
+- **Shift-scoped view:** staff only see the objectives assigned to their shift in the plan — no scrolling past irrelevant rows.
+- **LOA days:** staff opens the log, marks `isLoa = true`, submits. That becomes the day's record.
+- **Admin missing-log dashboard:** shows which residents have no entries today, which are partially filled (AM done, PM not), which are reviewed. Gaps show red by end of day.
+- **Admin signs off:** admin reviews completed day and adds supervisory signature (tap to confirm).
+- **Monthly plan prompt:** each month the admin is prompted: "Update [resident]'s plan or reuse last month's?" One tap to carry forward, or edit specific rows.
+- **Editable after submission** (MVP — no locking yet).
+- **PDF export:** data model is structured so every field maps to a named slot in the DWIHN Daily Progress Note PDF layout. Monthly export per resident for case managers and inspections.
+
+#### Done when
+- [ ] Admin can create a monthly plan (wizard) and copy it forward month-to-month
+- [ ] Staff opens Today's Log → log created, pre-populated, shift-scoped entries visible
+- [ ] AM staff fills AM entries; PM staff sees AM entries and fills PM entries
+- [ ] Minutes are preloaded from plan defaults; staff can adjust
+- [ ] Task ID and progress code per entry
+- [ ] LOA day can be recorded
+- [ ] Admin reviews and signs off
+- [ ] Admin missing-log dashboard works
+- [ ] Monthly PDF export per resident
+
+---
+
+### Step 12 — Incident reports (BCAL-4607)
+
+**Goal:** digital LARA AFC Incident/Accident Report; admin submits, notifies required parties within 24 hours.
+
+- BCAL-4607 fields: facility header, person involved (Resident / Employee / Visitor), witnesses, date/time/location, what happened, actions taken, corrective measures, treating physician
+- Notifications grid: AFC Licensing, Physician/RN, Responsible Agency, Designated Rep/Guardian, APS, ORC, Law Enforcement, Other — each with notification date/time + written notice date
+- Fax recipients within 24 hrs: ORC, AFC Licensing, DWIHN, Case Manager, Guardian, Home Manager (phone)
+- Two signature lines (supervisor + reviewer)
+- Admin-only: staff can flag an incident; admin fills and submits the formal report
+- Storage: by month, by resident; admin dashboard shows open (unfiled) incidents
 
 ---
 
@@ -390,16 +498,20 @@ Admin and Staff only. Manager comes later.
 | `members` | 1 | orgId, userId, role, status · primaryHomeId? (Step 3) | `by_userId_and_status`, `by_orgId`, `by_orgId_and_userId` |
 | `homes` | 3 | orgId, name, address?, timezone, archivedAt? | `by_orgId` |
 | `auditLog` | 3 | orgId, actorId, action, table, docId, before?, after? | `by_orgId` |
-| `invites` | 4 | orgId, email, role, homeId?, tokenHash, expiresAt, acceptedAt?, invitedBy | `by_orgId`, `by_tokenHash`, `by_email` |
-| `platformAdmins` | 5 | userId | `by_userId` |
+| `platformAdmins` | 4 | userId | `by_userId` |
+| `invites` | 5 | orgId, email, role, homeId?, tokenHash, expiresAt, acceptedAt?, invitedBy | `by_orgId`, `by_tokenHash`, `by_email` |
 | `shifts` | 6 | orgId, homeId, memberId?, startsAt, endsAt, status, note?, publishedAt? | `by_orgId_and_startsAt`, `by_homeId_and_startsAt`, `by_memberId_and_startsAt` |
 | `shiftRequests` | 6 | orgId, type, shiftId, requesterId, targetMemberId?, status, decidedBy? | `by_orgId_and_status`, `by_shiftId` |
 | `availability` | 7 | orgId, memberId, weekday, startMin, endMin, kind | `by_memberId` |
 | `timeOff` | 7 | orgId, memberId, startsAt, endsAt, reason?, status, decidedBy? | `by_orgId_and_status`, `by_memberId_and_startsAt` |
 | `punches` | 8 | orgId, homeId, memberId, shiftId?, clockInAt, clockOutAt?, editedBy?, editNote? | `by_memberId_and_clockInAt`, `by_orgId_and_clockInAt`, `by_shiftId` |
 | `timesheets` | 9 | orgId, memberId, periodStart, periodEnd, status, approvedBy? | `by_orgId_and_periodStart` |
-| `residents` | 10 | orgId, homeId, name, (TBD) | `by_orgId`, `by_homeId` |
-| `dailyLogs` | 11 | orgId, residentId, shiftId, authorMemberId, (TBD) | `by_residentId`, `by_shiftId` |
+| `residents` | 10 | orgId, homeId, name, mhwinId, dob, serviceType, (TBD) | `by_orgId`, `by_homeId` |
+| `residentPlans` | 11 | orgId, residentId, homeId, effectiveMonth, iposGoalsText, scCmName, serviceType, createdBy | `by_residentId`, `by_orgId_and_effectiveMonth` |
+| `planObjectives` | 11 | orgId, planId, residentId, serviceCode, objectiveCode, description, shifts, defaultMinutes, isActive | `by_planId`, `by_residentId` |
+| `dailyLogs` | 11 | orgId, homeId, residentId, planId, date, status, isLoa, supervisorMemberId?, supervisorSignedAt? | `by_residentId_and_date`, `by_orgId_and_date` |
+| `logEntries` | 11 | orgId, logId, residentId, shift, serviceCode, objectiveCode, minutes, startTime, endTime, taskId, narrativeText, progressCode, authorMemberId | `by_logId`, `by_logId_and_shift` |
+| `incidentReports` | 12 | orgId, homeId, residentId?, personType, date, location, description, actionsTaken, correctiveMeasures, notifications, status | `by_orgId`, `by_residentId` |
 
 Only add a table when its step starts.
 
@@ -536,6 +648,34 @@ convex/  orgs  homes  members  invites  platform  shifts  shiftRequests  availab
 | Oct 11, 2026 | Phones get a bottom tab bar (≤5 tabs); Settings moves into the account menu on phones |
 | Oct 11, 2026 | Theme control lives in the account menu, not Settings |
 | Oct 11, 2026 | Empty states have no action buttons until the thing they'd link to exists |
+| Oct 23, 2026 | Daily logs = DWIHN Daily Progress Note (one per resident per calendar day, not per shift) |
+| Oct 23, 2026 | Monthly resident plan (`residentPlans`) is the template; admin sets up at intake, prompted to update or reuse each month |
+| Oct 23, 2026 | Full C1-C11 / P1-P7 grid always rendered; inactive rows greyed; no per-log picking |
+| Oct 23, 2026 | Each objective assigned to specific shifts (AM/PM/MN) in the plan; staff only see their shift's rows |
+| Oct 23, 2026 | Default minutes preloaded from plan; staff adjusts if needed |
+| Oct 23, 2026 | Narrative text per entry (per objective per shift); structured for PDF export |
+| Oct 23, 2026 | Task ID is per entry, not per shift |
+| Oct 23, 2026 | Progress code (IP/DP/SP) per entry |
+| Oct 23, 2026 | Daily logs use lazy creation — materialize on first staff touch, pre-populated from plan |
+| Oct 23, 2026 | Multiple staff can fill the same daily log (AM / PM / MN staff each see prior entries) |
+| Oct 23, 2026 | LOA days: staff marks isLoa = true and submits; that is the day's record |
+| Oct 23, 2026 | Admin missing-log dashboard for compliance visibility (gaps show red by end of day) |
+| Oct 23, 2026 | Admin reviews and signs off on completed daily log |
+| Oct 23, 2026 | MHWIN ID lives on resident profile; SC/CM name on the monthly plan |
+| Oct 23, 2026 | Incident reports (BCAL-4607) = Step 12, separate from daily logs |
+| Oct 23, 2026 | Monthly PDF export per resident for case managers and inspections (data model structured for it) |
+| Nov 14, 2026 | Steps 4 and 5 reordered: approval gate (Step 4) ships before invites (Step 5) — approval required before staff can be invited |
+| Nov 14, 2026 | Onboarding flow: create org → pending → Baba approves → `/onboarding/home` (first home) → Dash. Approval comes before home creation. |
+| Nov 14, 2026 | Home switcher: no "All homes" option for now — one home at a time for all roles |
+| Nov 14, 2026 | Default timezone for new homes: `"America/Detroit"` |
+| Nov 14, 2026 | Archived home in switcher: silent fallback to first active home (no toast) |
+| Nov 14, 2026 | Audit log retention: monthly cron, 6-year window |
+| Nov 14, 2026 | `auditLog.actorId` is `Id<"members">` not `Id<"users">` (see docs/adr/0003) |
+| Nov 14, 2026 | `getOwned` returns NOT_FOUND (not FORBIDDEN) for other-org docs — avoids ID probing (see docs/adr/0001) |
+| Nov 14, 2026 | `orgId` supplied by client, consumed and verified by wrapper (see docs/adr/0002) |
+| Nov 14, 2026 | `homes.get` returns active homes only (NOT_FOUND for archived) — `archivedAt` dropped from return shape; a future archived-view gets its own `adminQuery` |
+| Nov 14, 2026 | `localDateString` / `startOfLocalDay` deferred to Step 6 — Step 3 uses only `canonicalizeTimezone`; week/day boundaries designed with DST tests in Step 6 |
+| Nov 14, 2026 | `setPrimaryHome` admin-only — staff cannot set their own preferred home for now |
 
 ---
 
@@ -563,13 +703,14 @@ Findings from reviews, parked under the step that fixes them.
 - [ ] Admin Dash empty state gets an "Add your first home" action
 
 **Step 4**
+- [ ] `resolveSlug` must never return `null` for an org that `myMemberships` still lists — otherwise `/` ↔ `/x/dash` redirect loop. The tagged result avoids it; keep it explicit.
+
+**Step 5**
 - [ ] Account linking: password + Google with the same email = two users. Solved by email verification before invites.
 - [ ] **Skeleton hangs if client auth is lost** (refresh token expires/revoked with tab open): in `CurrentOrgProvider`, when `useConvexAuth()` is not loading and not authenticated → `router.replace("/auth")`. Do with the `redirectTo` work below.
 - [ ] `team.list` must be an `adminQuery` — `AdminOnly` is UI only, never the guard
 - [ ] **Deep links lost at sign-in:** proxy sends to `/auth`, sign-in goes to `/`, so `/invite/[token]` would lose the token. Proxy adds `?redirectTo=<path>`; sign-in follows it **only** for relative paths starting with `/` and not `//` (no open redirect).
-
-**Step 5**
-- [ ] `resolveSlug` must never return `null` for an org that `myMemberships` still lists — otherwise `/` ↔ `/x/dash` redirect loop. The tagged result avoids it; keep it explicit.
+- [ ] **Last-admin protection test** — no mutation changes member role/status until Step 5; write the "can't remove last admin" test then.
 
 **Step 10**
 - [ ] Add `src/app/robots.ts` — `[orgSlug]` currently catches `/robots.txt` and `/sitemap.xml`
@@ -600,11 +741,40 @@ Findings from reviews, parked under the step that fixes them.
 
 ---
 
+## 15. Phase 0 — Grilling + Docs setup
+
+Each step gets a Claude Doc created at the start of Phase 0. Format:
+
+```
+Title:   Step N — <step name> · Phase 0 decisions
+Sections:
+  Research findings     — best approaches found (viable / secure / UI-beautiful)
+  Domain model          — tables, fields, access patterns, edge cases
+  Grilling results      — every weakness, edge case, and assumption surfaced
+  Decisions             — what we chose and why (links to §11)
+  Open questions        — anything waiting on Baba
+```
+
+**How to run Phase 0 for a step:**
+1. Invoke `mattpocock-skills:research` with the step's goal and constraints
+2. Feed results into `mattpocock-skills:domain-modeling`
+3. Feed the model into `mattpocock-skills:grilling`
+4. Claude creates the Claude Doc, fills all four sections from the outputs
+5. Link the doc here and in §14 session log
+6. Decisions from the doc → §11 Decisions log before coding starts
+
+**Step 3 doc:** *(to be created when Step 3 Phase 0 starts)*
+
+---
+
 ## 14. Session log
 
 Newest first. One or two lines per session.
 
-- **Oct 11, 2026** — Step 2 built (frontend-god finished the shell: `[orgSlug]` layout + 6 section pages, bottom tab bar on phones, theme in account menu, Dash at `/dash`). senior-architect approved; default theme fixed to light. tsc/lint/build green. Waiting on Baba's manual test + commit.
+- **Oct 23, 2026** — Requirements session: DWIHN Daily Progress Note form analyzed; Step 11 (Daily Logs) and Step 12 (Incident Reports) fully specced; data model finalized; all design decisions logged.
+- **Nov 14, 2026** — Phase 0 for Step 3 complete. Research, domain model, grilling done. Steps 4↔5 reordered (approval before invites). Decisions logged. Claude Doc pending. Ready for backend-demon.
+- **Nov 1, 2026** — Step 2 passed Baba's manual test. Marked done (`bb5949f`). Step 3 is next.
+- **Oct 11, 2026** — Step 2 built (frontend-god finished the shell: `[orgSlug]` layout + 6 section pages, bottom tab bar on phones, theme in account menu, Dash at `/dash`). senior-architect approved; default theme fixed to light. tsc/lint/build green.
 - **Oct 11, 2026** — Paused mid-Step 2 (frontend-god building the shell, uncommitted). Rule added: Claude never commits; Baba does.
 - **Oct 11, 2026** — Step 1 done: orgs + members, access layer, onboarding, org page; Baba's manual test passed. App titled "Home".
 - **Oct 11, 2026** — Merged the two planning docs into this `PLAN.md`. Built the agent team. Step 0 done (Google auth fixed, proxy rename, navy tokens) → `389b17b` on `develop`. Next: Step 1 backend.
