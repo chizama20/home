@@ -9,12 +9,12 @@
 
 | | |
 |---|---|
-| **Current step** | **Step 3 — Homes + audit + full access layer** |
-| **Next action** | backend-demon builds Step 3 |
+| **Current step** | **Step 4 — Org approval + pending screen** |
+| **Next action** | start Step 4 |
 | **Branch** | `develop` |
-| **Last commit** | `bb5949f` Step 2 — sidebar shell |
+| **Last commit** | `46f1445` Step 3 — Homes + audit + full access layer |
 | **Blocked on** | nothing |
-| **Last updated** | Nov 1, 2026 |
+| **Last updated** | Nov 14, 2026 |
 
 ---
 
@@ -25,8 +25,8 @@
 | 0 | Housekeeping (Google auth, proxy rename, tokens) | ✅ Done — `389b17b` |
 | 1 | Org admin creates an org | ✅ Done — `4349ed9` |
 | 2 | Sidebar shell | ✅ Done — `bb5949f` |
-| 3 | Homes + audit + full access layer | 🔨 **Current** |
-| 4 | Org approval + pending screen | ⬜ |
+| 3 | Homes + audit + full access layer | ✅ Done — `46f1445` |
+| 4 | Org approval + pending screen | 🔨 **Current** |
 | 5 | Team and invites | ⬜ |
 | 6a | Shifts — model and week grid | ⬜ |
 | 6b | Shifts — publish and notify | ⬜ |
