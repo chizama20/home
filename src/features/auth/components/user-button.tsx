@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
-import { ChevronsUpDownIcon, LogOutIcon, SettingsIcon } from "lucide-react";
+import { ChevronsUpDownIcon, LogOutIcon, SettingsIcon, ShieldCheckIcon } from "lucide-react";
 import { useAuthActions } from "@convex-dev/auth/react";
 
 import { cn } from "@/lib/utils";
@@ -21,6 +21,7 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { usePlatformViewer } from "@/features/platform/api/use-platform-viewer";
 import { useCurrentUser } from "../api/use-current-user";
 
 interface UserButtonProps {
@@ -35,6 +36,8 @@ export const UserButton = ({ variant = "header", settingsHref }: UserButtonProps
     const router = useRouter();
     const { theme, setTheme } = useTheme();
     const { data: user, isLoading } = useCurrentUser();
+    // Platform admins get a way into /admin/orgs; no one else sees the item.
+    const { data: viewer } = usePlatformViewer();
     const isRail = variant === "rail";
 
     if (isLoading) {
@@ -114,6 +117,12 @@ export const UserButton = ({ variant = "header", settingsHref }: UserButtonProps
                     </DropdownMenuRadioGroup>
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
+                {viewer?.isPlatformAdmin && (
+                    <DropdownMenuItem render={<Link href="/admin/orgs" />}>
+                        <ShieldCheckIcon aria-hidden="true" />
+                        Platform admin
+                    </DropdownMenuItem>
+                )}
                 {settingsHref && (
                     <DropdownMenuItem render={<Link href={settingsHref} />}>
                         <SettingsIcon aria-hidden="true" />

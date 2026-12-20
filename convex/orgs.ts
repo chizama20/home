@@ -184,9 +184,11 @@ export const myMemberships = query({
 // The org behind a URL slug, if the caller is an active member. Exact match
 // only, so non-canonical URLs return null. Returns the same null for
 // "no such org" and "not a member" so slugs can't be probed.
-// Members of an org that isn't approved get { kind: "inactive", status, name }
-// instead of an error, so the UI can render the pending screen; the org's
-// status is only ever revealed to its own active members. reviewNote is
+// Members of an org that isn't approved get
+// { kind: "inactive", orgId, role, status, name } instead of an error, so the
+// UI can render the pending screen (and an admin can resubmit by orgId); the
+// org's status is only ever revealed to its own active members, and role is
+// the caller's own. reviewNote is
 // included only for a rejected org and only to its admins (so they can fix
 // and resubmit); suspension notes are never exposed. Org functions still
 // throw ORG_INACTIVE via requireMember.
@@ -209,6 +211,8 @@ export const resolveSlug = query({
     }),
     v.object({
       kind: v.literal("inactive"),
+      orgId: v.id("orgs"),
+      role: memberRoleValidator,
       status: orgStatusValidator,
       name: v.string(),
       reviewNote: v.optional(v.string()),
@@ -233,6 +237,8 @@ export const resolveSlug = query({
         org.reviewNote !== undefined;
       return {
         kind: "inactive" as const,
+        orgId: org._id,
+        role: member.role,
         status: org.status,
         name: org.name,
         ...(showNote ? { reviewNote: org.reviewNote } : {}),

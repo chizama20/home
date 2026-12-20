@@ -18,25 +18,16 @@ import {
   type PlatformAuditAction,
   writePlatformAudit,
 } from "./lib/platformAudit";
+import { PLATFORM_ORGS_CAP, validateReviewNote } from "./lib/platformRules";
 import { orgStatusValidator } from "./lib/validators";
 
-// Orgs awaiting review stay a short list; this bounds the admin screen.
-const MAX_ORGS_LISTED = 100;
-const MAX_NOTE_LENGTH = 500;
-
-// Trimmed review note, 1-500 chars.
+// Trimmed review note; VALIDATION on field "note" when invalid.
 function validateNote(note: string): string {
-  const trimmed = note.trim();
-  if (trimmed.length === 0) {
-    throw appError("VALIDATION", "A note is required");
+  const error = validateReviewNote(note);
+  if (error !== null) {
+    throw appError("VALIDATION", error, "note");
   }
-  if (trimmed.length > MAX_NOTE_LENGTH) {
-    throw appError(
-      "VALIDATION",
-      `Note must be at most ${MAX_NOTE_LENGTH} characters`,
-    );
-  }
-  return trimmed;
+  return note.trim();
 }
 
 async function getOrg(ctx: QueryCtx, orgId: Id<"orgs">): Promise<Doc<"orgs">> {
@@ -127,14 +118,14 @@ export const listOrgs = platformAdminQuery({
     const { status } = args;
     const orgs =
       status === undefined
-        ? await ctx.db.query("orgs").order("desc").take(MAX_ORGS_LISTED)
+        ? await ctx.db.query("orgs").order("desc").take(PLATFORM_ORGS_CAP)
         : await ctx.db
             .query("orgs")
             .withIndex("by_status", (q) => q.eq("status", status))
             .order("desc")
-            .take(MAX_ORGS_LISTED);
+            .take(PLATFORM_ORGS_CAP);
     const result = [];
-    // One point read per org, bounded by MAX_ORGS_LISTED.
+    // One point read per org, bounded by PLATFORM_ORGS_CAP.
     for (const org of orgs) {
       const creator = await ctx.db.get("users", org.createdBy);
       result.push({

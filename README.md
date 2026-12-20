@@ -21,8 +21,8 @@ Progress Note) and incident reports (LARA BCAL-4607).
 | 0 | Housekeeping (Google auth, proxy rename, design tokens) | ✅ Done |
 | 1 | Org admin creates an org | ✅ Done |
 | 2 | App shell (rail, header, mobile tab bar, dark mode) | ✅ Done |
-| 3 | Homes, audit log, full access layer | ✅ Backend · 🔨 UI built, in review |
-| 4 | Org approval + pending screen | 🔨 In progress: backend done, UI next |
+| 3 | Homes, audit log, full access layer | ✅ Built · manual test pending |
+| 4 | Org approval + pending screen | ✅ Built · manual test pending |
 | 5 | Team and invites | ⬜ |
 | 6a–c | Shifts: week grid, publish/notify, open shifts and requests | ⬜ |
 | 7 | Availability and time off | ⬜ |
@@ -32,7 +32,7 @@ Progress Note) and incident reports (LARA BCAL-4607).
 | 11 | Daily logs (DWIHN Daily Progress Note) | ⬜ |
 | 12 | Incident reports (BCAL-4607) | ⬜ |
 
-Typecheck, lint, build and 146 backend tests all pass.
+Typecheck, lint, build and 151 backend tests all pass.
 
 ---
 

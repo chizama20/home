@@ -14,7 +14,7 @@ export type AppErrorCode = (typeof ERROR_CODES)[number];
 
 // Form inputs a VALIDATION/CONFLICT error can point at, so forms route errors
 // by field instead of by message text.
-export type AppErrorField = "name" | "slug" | "timezone" | "address";
+export type AppErrorField = "name" | "slug" | "timezone" | "address" | "note";
 
 export type AppErrorData = {
   code: AppErrorCode;

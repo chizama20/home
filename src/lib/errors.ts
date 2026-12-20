@@ -34,6 +34,7 @@ const ERROR_FIELDS: Record<AppErrorField, true> = {
   slug: true,
   timezone: true,
   address: true,
+  note: true,
 };
 
 function isErrorCode(value: unknown): value is AppErrorCode {
@@ -59,6 +60,13 @@ function getAppError(err: unknown): AppErrorData | null {
     message: typeof message === "string" ? message : "",
     ...(isErrorField(field) ? { field } : {}),
   };
+}
+
+// The app error code behind a thrown error, or null when it isn't an app
+// error. For routing (e.g. a VALIDATION error to the one field a form has);
+// show text from getErrorMessage, not from the code.
+export function getErrorCode(err: unknown): AppErrorCode | null {
+  return getAppError(err)?.code ?? null;
 }
 
 // The form input a server error is about, or null when it's about the whole

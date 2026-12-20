@@ -93,11 +93,13 @@ describe("orgs.create", () => {
 });
 
 describe("orgs.resolveSlug", () => {
-  test("pending org returns inactive with status and name, and nothing else", async () => {
+  test("pending org returns inactive with orgId, role, status and name, and nothing else", async () => {
     const t = newTest();
-    const { slug, admin } = await createPendingOrg(t, "A");
+    const { orgId, slug, admin } = await createPendingOrg(t, "A");
     expect(await admin.client.query(api.orgs.resolveSlug, { slug })).toEqual({
       kind: "inactive",
+      orgId,
+      role: "admin",
       status: "pending",
       name: "Org A",
     });
@@ -114,12 +116,16 @@ describe("orgs.resolveSlug", () => {
     });
     expect(await admin.client.query(api.orgs.resolveSlug, { slug })).toEqual({
       kind: "inactive",
+      orgId,
+      role: "admin",
       status: "rejected",
       name: "Org A",
       reviewNote: "Missing license",
     });
     expect(await staff.client.query(api.orgs.resolveSlug, { slug })).toEqual({
       kind: "inactive",
+      orgId,
+      role: "staff",
       status: "rejected",
       name: "Org A",
     });
@@ -135,9 +141,14 @@ describe("orgs.resolveSlug", () => {
       orgId,
       note: "Internal: unpaid invoices",
     });
-    for (const client of [admin.client, staff.client]) {
+    for (const [client, role] of [
+      [admin.client, "admin"],
+      [staff.client, "staff"],
+    ] as const) {
       expect(await client.query(api.orgs.resolveSlug, { slug })).toEqual({
         kind: "inactive",
+        orgId,
+        role,
         status: "suspended",
         name: "Org A",
       });
@@ -152,6 +163,8 @@ describe("orgs.resolveSlug", () => {
     });
     expect(await admin.client.query(api.orgs.resolveSlug, { slug })).toEqual({
       kind: "inactive",
+      orgId,
+      role: "admin",
       status: "pending",
       name: "Org A",
     });
@@ -239,7 +252,47 @@ describe("orgs.resolveSlug", () => {
       await setStatus(t, orgA.orgId, status);
       expect(
         await staffA.client.query(api.orgs.resolveSlug, { slug: "org-a" }),
-      ).toEqual({ kind: "inactive", status, name: "Org A" });
+      ).toEqual({
+        kind: "inactive",
+        orgId: orgA.orgId,
+        role: "staff",
+        status,
+        name: "Org A",
+      });
+    },
+  );
+
+  test("staff of a suspended org get role staff, never the admin's", async () => {
+    const t = newTest();
+    const { orgA, staffA } = await seed(t);
+    const platformAdmin = await signInPlatformAdmin(t, "Baba");
+    await platformAdmin.client.mutation(api.platform.suspendOrg, {
+      orgId: orgA.orgId,
+      note: "Unpaid",
+    });
+    expect(
+      await staffA.client.query(api.orgs.resolveSlug, { slug: "org-a" }),
+    ).toEqual({
+      kind: "inactive",
+      orgId: orgA.orgId,
+      role: "staff",
+      status: "suspended",
+      name: "Org A",
+    });
+  });
+
+  test.each(["pending", "rejected", "suspended"] as const)(
+    "a non-member gets null for a %s org, even an admin of another org",
+    async (status) => {
+      const t = newTest();
+      const { orgA, orgB } = await seed(t);
+      await setStatus(t, orgA.orgId, status);
+      const outsider = await signIn(t, "Outsider");
+      for (const client of [outsider.client, orgB.admin.client]) {
+        expect(
+          await client.query(api.orgs.resolveSlug, { slug: "org-a" }),
+        ).toBeNull();
+      }
     },
   );
 
@@ -375,6 +428,8 @@ describe("orgs.resubmit", () => {
     });
     expect(await admin.client.query(api.orgs.resolveSlug, { slug })).toEqual({
       kind: "inactive",
+      orgId,
+      role: "admin",
       status: "pending",
       name: "Org A",
     });

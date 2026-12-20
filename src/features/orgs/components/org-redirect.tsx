@@ -7,7 +7,7 @@ import { useMyMemberships } from "../api/use-my-memberships";
 import { orgPath } from "../sections";
 
 // Sends the signed-in user to their org, or to onboarding if they have none.
-// The org picker for people in several orgs arrives in Step 4.
+// The org picker for people in several orgs arrives in Step 5 (with invites).
 export const OrgRedirect = () => {
   const router = useRouter();
   const { data: memberships } = useMyMemberships();

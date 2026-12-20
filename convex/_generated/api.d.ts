@@ -16,6 +16,7 @@ import type * as lib_audit from "../lib/audit.js";
 import type * as lib_errors from "../lib/errors.js";
 import type * as lib_homeRules from "../lib/homeRules.js";
 import type * as lib_platformAudit from "../lib/platformAudit.js";
+import type * as lib_platformRules from "../lib/platformRules.js";
 import type * as lib_slug from "../lib/slug.js";
 import type * as lib_timezones from "../lib/timezones.js";
 import type * as lib_validators from "../lib/validators.js";
@@ -40,6 +41,7 @@ declare const fullApi: ApiFromModules<{
   "lib/errors": typeof lib_errors;
   "lib/homeRules": typeof lib_homeRules;
   "lib/platformAudit": typeof lib_platformAudit;
+  "lib/platformRules": typeof lib_platformRules;
   "lib/slug": typeof lib_slug;
   "lib/timezones": typeof lib_timezones;
   "lib/validators": typeof lib_validators;

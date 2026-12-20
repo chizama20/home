@@ -4,6 +4,7 @@ import type { Id } from "./_generated/dataModel";
 import {
   createPendingOrg,
   expectCode,
+  expectError,
   newTest,
   seed,
   signIn,
@@ -234,13 +235,14 @@ describe("platform.rejectOrg", () => {
   test.each([
     ["too long", "x".repeat(501)],
     ["blank", "   "],
-  ])("a %s note is VALIDATION and changes nothing", async (_label, note) => {
+  ])("a %s note is VALIDATION on field note and changes nothing", async (_label, note) => {
     const t = newTest();
     const { orgId } = await createPendingOrg(t, "C");
     const admin = await signInPlatformAdmin(t, "Baba");
-    await expectCode(
+    await expectError(
       admin.client.mutation(api.platform.rejectOrg, { orgId, note }),
       "VALIDATION",
+      "note",
     );
     expect((await getOrgDoc(t, orgId))!.status).toBe("pending");
   });
@@ -318,14 +320,19 @@ describe("platform.suspendOrg", () => {
     );
   });
 
-  test("a blank note is VALIDATION", async () => {
+  test.each([
+    ["blank", ""],
+    ["too long", "x".repeat(501)],
+  ])("a %s note is VALIDATION on field note and changes nothing", async (_label, note) => {
     const t = newTest();
     const { orgA } = await seed(t);
     const admin = await signInPlatformAdmin(t, "Baba");
-    await expectCode(
-      admin.client.mutation(api.platform.suspendOrg, { orgId: orgA.orgId, note: "" }),
+    await expectError(
+      admin.client.mutation(api.platform.suspendOrg, { orgId: orgA.orgId, note }),
       "VALIDATION",
+      "note",
     );
+    expect((await getOrgDoc(t, orgA.orgId))!.status).toBe("approved");
   });
 
   test("an org admin is FORBIDDEN, even on another org", async () => {
