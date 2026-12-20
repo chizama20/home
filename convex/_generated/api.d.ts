@@ -9,14 +9,18 @@
  */
 
 import type * as auth from "../auth.js";
+import type * as crons from "../crons.js";
 import type * as homes from "../homes.js";
 import type * as http from "../http.js";
 import type * as lib_access from "../lib/access.js";
 import type * as lib_audit from "../lib/audit.js";
+import type * as lib_email from "../lib/email.js";
+import type * as lib_emailAddress from "../lib/emailAddress.js";
 import type * as lib_errors from "../lib/errors.js";
 import type * as lib_homeRules from "../lib/homeRules.js";
 import type * as lib_platformAudit from "../lib/platformAudit.js";
 import type * as lib_platformRules from "../lib/platformRules.js";
+import type * as lib_rateLimits from "../lib/rateLimits.js";
 import type * as lib_slug from "../lib/slug.js";
 import type * as lib_timezones from "../lib/timezones.js";
 import type * as lib_validators from "../lib/validators.js";
@@ -34,14 +38,18 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
+  crons: typeof crons;
   homes: typeof homes;
   http: typeof http;
   "lib/access": typeof lib_access;
   "lib/audit": typeof lib_audit;
+  "lib/email": typeof lib_email;
+  "lib/emailAddress": typeof lib_emailAddress;
   "lib/errors": typeof lib_errors;
   "lib/homeRules": typeof lib_homeRules;
   "lib/platformAudit": typeof lib_platformAudit;
   "lib/platformRules": typeof lib_platformRules;
+  "lib/rateLimits": typeof lib_rateLimits;
   "lib/slug": typeof lib_slug;
   "lib/timezones": typeof lib_timezones;
   "lib/validators": typeof lib_validators;
@@ -78,4 +86,7 @@ export declare const internal: FilterApi<
   FunctionReference<any, "internal">
 >;
 
-export declare const components: {};
+export declare const components: {
+  resend: import("@convex-dev/resend/_generated/component.js").ComponentApi<"resend">;
+  rateLimiter: import("@convex-dev/rate-limiter/_generated/component.js").ComponentApi<"rateLimiter">;
+};

@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { ChevronsUpDownIcon, LogOutIcon, SettingsIcon, ShieldCheckIcon } from "lucide-react";
 import { useAuthActions } from "@convex-dev/auth/react";
@@ -33,7 +32,6 @@ interface UserButtonProps {
 
 export const UserButton = ({ variant = "header", settingsHref }: UserButtonProps) => {
     const { signOut } = useAuthActions();
-    const router = useRouter();
     const { theme, setTheme } = useTheme();
     const { data: user, isLoading } = useCurrentUser();
     // Platform admins get a way into /admin/orgs; no one else sees the item.
@@ -53,8 +51,12 @@ export const UserButton = ({ variant = "header", settingsHref }: UserButtonProps
         .charAt(0)
         .toUpperCase();
 
+    // A full page load, not router.replace: it clears every cached query
+    // (shared house devices), and it wins over CurrentOrgProvider's
+    // "session ended" redirect, which would carry this page into the next
+    // person's sign-in as ?redirectTo=.
     const onSignOut = () => {
-        signOut().then(() => router.replace("/auth"));
+        signOut().then(() => window.location.replace("/auth"));
     };
 
     return (

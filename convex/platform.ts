@@ -61,7 +61,8 @@ async function applyReview(
 }
 
 // Makes a user a platform admin. Run from the CLI:
-//   bunx convex run platform:grant '{"userId": "<users id>", "note": "..."}'
+//   bunx convex run platform:grant "{userId: '<users id>', note: '...'}"
+// (JSON5; this quoting works in both bash and Windows PowerShell.)
 // Idempotent: returns the existing row's ID if the user is already one.
 export const grant = internalMutation({
   args: { userId: v.id("users"), note: v.optional(v.string()) },

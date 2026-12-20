@@ -1,0 +1,39 @@
+// Validates a post-sign-in destination taken from the URL (`?redirectTo=`),
+// so it can never send someone to another site (open redirect). Used by the
+// proxy, the password and Google sign-in paths, and the org provider.
+// PLAN.md §12 Step 5, docs/step-5-phase0-research.md §5.2.
+
+export const DEFAULT_REDIRECT = "/";
+
+// The sign-in page itself is never a destination: it would only bounce
+// back to "/" and drop the link.
+const AUTH_PATH = "/auth";
+
+export function safeRedirect(value: unknown, origin: string): string {
+  if (typeof value !== "string") return DEFAULT_REDIRECT;
+  // A local path only: one leading "/", never "//" or "/\" (protocol-
+  // relative), and no backslashes anywhere (browsers read them as "/").
+  if (!value.startsWith("/") || value.startsWith("//")) return DEFAULT_REDIRECT;
+  if (value.includes("\\")) return DEFAULT_REDIRECT;
+
+  let url: URL;
+  try {
+    url = new URL(value, origin);
+  } catch {
+    return DEFAULT_REDIRECT;
+  }
+  // The URL parser drops tabs and newlines, so "/\t/evil.com" only shows
+  // itself as cross-origin here.
+  if (url.origin !== new URL(origin).origin) return DEFAULT_REDIRECT;
+  if (url.pathname === AUTH_PATH || url.pathname.startsWith(`${AUTH_PATH}/`)) {
+    return DEFAULT_REDIRECT;
+  }
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+// The sign-in URL that returns to `path` afterwards. "/" needs no param.
+export function signInUrl(path: string): string {
+  return path === DEFAULT_REDIRECT
+    ? AUTH_PATH
+    : `${AUTH_PATH}?redirectTo=${encodeURIComponent(path)}`;
+}

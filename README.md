@@ -21,9 +21,9 @@ Progress Note) and incident reports (LARA BCAL-4607).
 | 0 | Housekeeping (Google auth, proxy rename, design tokens) | ✅ Done |
 | 1 | Org admin creates an org | ✅ Done |
 | 2 | App shell (rail, header, mobile tab bar, dark mode) | ✅ Done |
-| 3 | Homes, audit log, full access layer | ✅ Built · manual test pending |
-| 4 | Org approval + pending screen | ✅ Built · manual test pending |
-| 5 | Team and invites | ⬜ |
+| 3 | Homes, audit log, full access layer | ✅ Done |
+| 4 | Org approval + pending screen | ✅ Done |
+| 5 | Team and invites | 🔨 In progress (5.0 auth hardening done) |
 | 6a–c | Shifts: week grid, publish/notify, open shifts and requests | ⬜ |
 | 7 | Availability and time off | ⬜ |
 | 8 | Time clock | ⬜ |
@@ -32,7 +32,7 @@ Progress Note) and incident reports (LARA BCAL-4607).
 | 11 | Daily logs (DWIHN Daily Progress Note) | ⬜ |
 | 12 | Incident reports (BCAL-4607) | ⬜ |
 
-Typecheck, lint, build and 151 backend tests all pass.
+Typecheck, lint, build and 237 tests all pass.
 
 ---
 
@@ -81,6 +81,13 @@ Auth also needs **Convex deployment env vars**, set in the Convex dashboard or w
 | `SITE_URL` | App origin, e.g. `http://localhost:3000` |
 | `JWT_PRIVATE_KEY`, `JWKS` | Convex Auth signing keys (generate with `bunx @convex-dev/auth`) |
 | `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` | Google OAuth client. Redirect URI: `<CONVEX_SITE_URL>/api/auth/callback/google` |
+| `RESEND_API_KEY` | Resend key (sending access) for verification, reset and invite emails |
+| `RESEND_TEST_MODE` | `true` (default) or `false`. Test mode only delivers to Resend test addresses; set `false` only with a verified sending domain |
+| `EMAIL_FROM` | Sender, e.g. `Home <no-reply@mail.yourdomain.com>` (needs a verified domain) |
+| `DEV_LOG_AUTH_LINKS` | **Dev only.** Set to the dev deployment's own name (e.g. `unique-bandicoot-232`) to write codes and invite links to the Convex logs while test mode is on. Never set it on production |
+
+Email verification is on: password users get an 8-digit code at sign-up and on an unverified sign-in.
+To check for duplicate users (read-only): `bunx convex run users:auditDuplicateEmails`.
 
 Then, in a second terminal:
 
@@ -94,8 +101,11 @@ New orgs start as `pending` and must be approved by a platform admin. To bootstr
 first one, find your `users` id in the Convex dashboard and run:
 
 ```bash
-bunx convex run platform:grant '{"userId": "<users id>", "note": "founder"}'
+bunx convex run platform:grant "{userId: '<users id>', note: 'founder'}"
 ```
+
+The argument is JSON5, so this form works in bash and in Windows PowerShell (PowerShell strips
+double quotes nested inside single quotes).
 
 `grant` is an internal mutation, so it can only be run from the CLI or dashboard, never from a client.
 

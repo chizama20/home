@@ -32,6 +32,38 @@ _Avoid_: "Open home", "current home"
 The Home a Member is primarily assigned to. Used as the default in the home switcher and schedule builder. Can be unset. Remains set even if that Home is later archived — callers must handle a stale primaryHomeId.
 _Avoid_: "Default home", "assigned home"
 
+**Org Status**:
+Where an Org stands in platform review: Pending Org (awaiting review), Approved, Rejected, or Suspended. Only an Approved Org can be used.
+_Avoid_: Bare "pending" (say "pending org"), "active org"
+
+**Platform Admin**:
+A person who operates the platform itself and reviews Orgs. Not a Member of any Org by virtue of the role, and gains no access to Org data.
+_Avoid_: Super admin, superuser, site admin
+
+**Deactivated Member**:
+A Member who no longer has access to their Org. The Member is kept, never deleted, and can become active again.
+_Avoid_: Removed, deleted, fired, inactive member
+
+**Last Admin**:
+The only active Admin left in an Org. An Org must always keep at least one, so the Last Admin can't be demoted or deactivated.
+_Avoid_: Owner
+
+## Joining an Org
+
+**Invite**:
+An Admin's offer for a specific email address to join their Org with a given role (and optionally a Primary Home). Addressed to an email, not to a User; it is accepted by a User whose Verified Email matches.
+_Avoid_: Invitation link, signup link, join request
+
+**Invite Status**:
+Pending Invite (sent, not yet accepted), Accepted, Revoked (withdrawn by an Admin), or Expired (a Pending Invite past its expiry).
+_Avoid_: Bare "pending" (say "pending invite"), "cancelled", "used"
+
+**Verified Email**:
+An email address its User has proven they control. Only a Verified Email can accept an Invite.
+_Avoid_: Confirmed email, validated email
+
+## Records
+
 **Audit Log**:
 An append-only record of every mutation to org-owned data. Records who (Member), what (action string + before/after snapshots), and when. Never contains passwords, tokens, or auth secrets. Retained for six years.
 _Avoid_: Activity log, change log, history

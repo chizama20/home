@@ -2,6 +2,8 @@
 // Shared convex-test setup. The two dots in this file name keep the Convex
 // bundler from deploying it (it skips multi-dot files), and vitest only
 // collects *.test.ts, so this module exists only for the test suites.
+import rateLimiterTest from "@convex-dev/rate-limiter/test";
+import resendTest from "@convex-dev/resend/test";
 import { convexTest } from "convex-test";
 import { expect } from "vitest";
 import { api, internal } from "./_generated/api";
@@ -17,6 +19,15 @@ export function newTest() {
 }
 
 export type Test = ReturnType<typeof newTest>;
+
+// A fresh database with the components from convex.config.ts registered,
+// for tests that reach code using them (auth emails, rate limits).
+export function newTestWithComponents(): Test {
+  const t = newTest();
+  resendTest.register(t);
+  rateLimiterTest.register(t);
+  return t;
+}
 export type Client = ReturnType<Test["withIdentity"]>;
 
 export type SignedInUser = { userId: Id<"users">; client: Client };

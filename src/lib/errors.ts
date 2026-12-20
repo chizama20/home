@@ -20,6 +20,8 @@ const CODE_MESSAGES: Record<AppErrorCode, string> = {
   NOT_FOUND: "We couldn't find that. It may have been removed.",
   VALIDATION: "Check your entries and try again.",
   CONFLICT: "That conflicts with something that already exists.",
+  EMAIL_UNVERIFIED: "Verify your email to continue.",
+  RATE_LIMITED: "Too many attempts. Try again later.",
 };
 
 // Codes whose server message is written for the person using the app.
@@ -35,6 +37,7 @@ const ERROR_FIELDS: Record<AppErrorField, true> = {
   timezone: true,
   address: true,
   note: true,
+  email: true,
 };
 
 function isErrorCode(value: unknown): value is AppErrorCode {
@@ -45,20 +48,34 @@ function isErrorField(value: unknown): value is AppErrorField {
   return typeof value === "string" && Object.hasOwn(ERROR_FIELDS, value);
 }
 
+function isRetryAfter(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+// "Too many attempts. Try again in 3 minutes." Rounded up, so it never
+// promises a retry that will still be refused.
+function rateLimitedMessage(retryAfter: number | undefined): string {
+  if (retryAfter === undefined) return CODE_MESSAGES.RATE_LIMITED;
+  const minutes = Math.max(1, Math.ceil(retryAfter / 60_000));
+  return `Too many attempts. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`;
+}
+
 function getAppError(err: unknown): AppErrorData | null {
   if (!(err instanceof ConvexError)) return null;
   const data: unknown = err.data;
   if (typeof data !== "object" || data === null) return null;
-  const { code, message, field } = data as {
+  const { code, message, field, retryAfter } = data as {
     code?: unknown;
     message?: unknown;
     field?: unknown;
+    retryAfter?: unknown;
   };
   if (!isErrorCode(code)) return null;
   return {
     code,
     message: typeof message === "string" ? message : "",
     ...(isErrorField(field) ? { field } : {}),
+    ...(isRetryAfter(retryAfter) ? { retryAfter } : {}),
   };
 }
 
@@ -83,6 +100,9 @@ export function getErrorMessage(
 ): string {
   const appError = getAppError(err);
   if (appError !== null) {
+    if (appError.code === "RATE_LIMITED") {
+      return rateLimitedMessage(appError.retryAfter);
+    }
     if (USER_FACING_CODES.has(appError.code) && appError.message) {
       return appError.message;
     }

@@ -9,10 +9,10 @@
 
 | | |
 |---|---|
-| **Current step** | **Step 4 — Org approval + pending screen** — built, reviewed, committed; waiting on Baba's click-through (Steps 3 + 4) |
-| **Next action** | Baba: `platform:grant` yourself, then click through Steps 3 + 4 → mark ✅ → Step 5 Phase 0 |
+| **Current step** | **Step 5 — Team and invites** · 5.0 auth hardening committed; 5.1 invites next |
+| **Next action** | Baba click-through of 5.0 auth screens (set `DEV_LOG_AUTH_LINKS`); senior-architect review of the 5.0 UI; then 5.1 invites backend |
 | **Branch** | `develop` |
-| **Last commit** | `088273e` Step 3 UI (+ `18e6dc5` README) |
+| **Last commit** | `01ad81f` Step 4 UI |
 | **Blocked on** | nothing |
 | **Last updated** | Dec 20, 2026 |
 
@@ -25,9 +25,9 @@
 | 0 | Housekeeping (Google auth, proxy rename, tokens) | ✅ Done — `389b17b` |
 | 1 | Org admin creates an org | ✅ Done — `4349ed9` |
 | 2 | Sidebar shell | ✅ Done — `bb5949f` |
-| 3 | Homes + audit + full access layer | 🔨 Backend ✅ `46f1445`, UI ✅ `088273e` — waiting on Baba's click-through |
-| 4 | Org approval + pending screen | 🔨 Backend ✅ `5a1e699`, UI ✅ (review fixes applied) — waiting on Baba's click-through |
-| 5 | Team and invites | ⬜ |
+| 3 | Homes + audit + full access layer | ✅ Done — `46f1445` (backend), `088273e` (UI) |
+| 4 | Org approval + pending screen | ✅ Done — `5a1e699` (backend), `01ad81f` (UI) |
+| 5 | Team and invites | 🔨 **Current** — Phase 0 ✅ · 5.0 auth hardening ✅ (committed, click-through pending) · 5.1 invites next |
 | 6a | Shifts — model and week grid | ⬜ |
 | 6b | Shifts — publish and notify | ⬜ |
 | 6c | Shifts — open shifts and requests | ⬜ |
@@ -217,7 +217,7 @@ src/lib/errors.ts   shared error mapper: codes → friendly messages (also plain
 
 ---
 
-### Step 2 — Sidebar shell 🔨
+### Step 2 — Sidebar shell ✅
 
 **Goal:** the app frame every later feature drops into. Mostly frontend-god.
 
@@ -238,7 +238,7 @@ src/lib/errors.ts   shared error mapper: codes → friendly messages (also plain
 
 ---
 
-### Step 3 — Homes + audit + full access layer
+### Step 3 — Homes + audit + full access layer ✅
 
 **Goal:** admins manage homes; the security layer becomes the full version. **Don't split this step** — it's what prevents another cross-org leak.
 
@@ -254,7 +254,7 @@ src/lib/errors.ts   shared error mapper: codes → friendly messages (also plain
 
 **Done when:** homes CRUD works with audit rows · cross-org tests pass
 
-**Status (Dec 20, 2026): reopened.** Backend shipped in `46f1445`; the UI was never built, and Step 4's approval redirect lands on `/onboarding/home`.
+**Status (Dec 20, 2026): done** (was reopened earlier the same day). Backend shipped in `46f1445`; the UI was never built, and Step 4's approval redirect lands on `/onboarding/home`.
 
 - [x] Backend: homes CRUD, audit log, access wrappers, `getOwned`, ESLint guard, tests
 - [x] frontend-god: Settings → Homes (list, add, edit, archive; last active home can't be archived)
@@ -263,11 +263,11 @@ src/lib/errors.ts   shared error mapper: codes → friendly messages (also plain
 - [x] frontend-god: Step 3 deferred fixes in §12 (`[orgSlug]/error.tsx`, sub-page header titles, Dash "Add your first home")
 - [x] backend-demon: add `primaryHomeId` (+ `memberId`) to `resolveSlug` active result → switcher defaults to primary home; share home field limits (2/80/200) from a `convex/lib` module instead of the copy in `src/features/homes/validation.ts`
 - [x] senior-architect review · commit `088273e`
-- [ ] Baba manual test
+- [x] Baba manual test (Dec 20) — all passed
 
 ---
 
-### Step 4 — Org approval + pending screen
+### Step 4 — Org approval + pending screen ✅
 
 **User journey this step completes:** create org → submit for approval → pending screen (live-updating) → Baba approves → continues to `/onboarding/home`.
 
@@ -286,7 +286,7 @@ src/lib/errors.ts   shared error mapper: codes → friendly messages (also plain
 - ✅ senior-architect review (Dec 12) — APPROVE WITH CHANGES; all blocking + must-fix items applied
 - ✅ Frontend typecheck fix (`CurrentOrgProvider` narrows to `active`, inactive placeholder) — committed `5a1e699`
 - ✅ UI (Dec 20): full pending/rejected/suspended screen (live, redirects to `/onboarding/home` on approval, resubmit form) and `/admin/orgs` (approve, reject, suspend, reinstate) — senior-architect APPROVE WITH CHANGES, all fixes applied
-- ⬜ Baba's manual test
+- ✅ Baba's manual test (Dec 20) — all passed
 
 ---
 
@@ -294,7 +294,9 @@ src/lib/errors.ts   shared error mapper: codes → friendly messages (also plain
 
 **Gated by Step 4** — invites only work once the org is approved.
 
-- Add dep: `resend`
+**Phase 0:** research → `docs/step-5-phase0-research.md` · domain model → `docs/step-5-phase0-domain-model.md` (sub-parts 5.0 auth hardening → 5.1 invites → 5.2 team management → 5.3 org picker) · decisions in §11 (Dec 20). Grilling next (open questions Q1–Q6 in the model).
+
+- Add deps: `@convex-dev/resend` (0.2.10) + `@convex-dev/rate-limiter` (0.5.0); `@convex-dev/auth` → 0.0.100
 - `invites` table — store a hash of the token, never the token
 - Team page: list, invite (role + primary home), resend/revoke, change role, set primary home, deactivate
 - `/invite/[token]`: sign up or sign in, then join
@@ -498,6 +500,8 @@ Admin and Staff only. Manager comes later.
 | `NOT_FOUND` | missing, or belongs to another org |
 | `VALIDATION` | bad input |
 | `CONFLICT` | duplicate slug, second org, last admin, overlapping shift |
+| `EMAIL_UNVERIFIED` | action needs a verified email (Step 5: accepting an invite) |
+| `RATE_LIMITED` | too many attempts; carries `retryAfter` (ms) |
 
 ---
 
@@ -632,6 +636,7 @@ convex/  orgs  homes  members  invites  platform  shifts  shiftRequests  availab
 - Pay periods: weekly, biweekly, semimonthly?
 - Platform admins besides Baba?
 - Next app hosting (Vercel?) and whether it needs a BAA
+- Email sending domain (Resend) — decides `SITE_URL` with hosting; Resend test mode until then
 - Can rejected orgs resubmit forever?
 - Does Michigan LARA require awake overnight staff / minimum ratios? (affects future coverage rules)
 
@@ -702,6 +707,34 @@ convex/  orgs  homes  members  invites  platform  shifts  shiftRequests  availab
 | Dec 20, 2026 | Home switcher: selection per device in localStorage keyed by `memberId` (shared house tablets), syncs across tabs; order = saved → primary home → first active alphabetically; hidden when no homes |
 | Dec 20, 2026 | Time zone picker: native select of 8 US zones, `America/Detroit` first; a saved zone outside the list is kept as an extra option |
 | Dec 20, 2026 | Org picker for multi-org users moves to Step 5 (needs invites); until then `/` routes to the first membership. Supersedes the Oct 11 "then a picker" row |
+| Dec 20, 2026 | Step 5: upgrade `@convex-dev/auth` 0.0.96 → 0.0.100 **before** enabling email verification (fixes OTP not bound to email — 0.0.97 — and Password sign-up overwriting a Google user's profile — 0.0.100); add regression tests. v2 migration is separate/later (see docs/step-5-phase0-research.md) |
+| Dec 20, 2026 | Email verification + password reset: 8-digit OTP codes, 15-min TTL (not magic links); existing unverified users verify at next sign-in and when accepting an invite |
+| Dec 20, 2026 | Invites expire after 7 days; email only (no "copy link") for now; resend issues a new token |
+| Dec 20, 2026 | Emails normalized to lowercase from now on; dev test accounts and duplicate users may be deleted before verification goes live |
+| Dec 20, 2026 | Inviting an existing active member → `CONFLICT`; one email may hold pending invites in several orgs |
+| Dec 20, 2026 | New error code `EMAIL_UNVERIFIED` (client prompts "verify your email") |
+| Dec 20, 2026 | Email via `@convex-dev/resend` (pin 0.2.10 while on convex 1.46) + hourly cleanup cron for stored bodies; Resend webhooks (bounces) later |
+| Dec 20, 2026 | Rule: **no resident data / PHI in any email, ever** — Resend won't sign a BAA |
+| Dec 20, 2026 | Sending domain + app hosting (`SITE_URL`) still open — Resend test mode until decided |
+| Dec 20, 2026 | Re-inviting an email with a pending invite → `CONFLICT` "already invited, use Resend" |
+| Dec 20, 2026 | Admins get a direct "Reactivate" for deactivated members (keeps previous role + primary home); re-invite also reactivates |
+| Dec 20, 2026 | An admin may demote or deactivate themselves while another active admin exists; the last admin can't |
+| Dec 20, 2026 | Anyone with an active membership (staff included) can't create an org; to start their own they use a separate account (different email — same email links to the same user) |
+| Dec 20, 2026 | Org picker remembers the last org per device; switching lives in the account menu |
+| Dec 20, 2026 | Invite whose primary home was archived before accept → primary home cleared at accept |
+| Dec 20, 2026 | Dev-only invite-link logging behind an env flag (default off, refused on prod) until a sending domain is verified; production keeps "token only in the email" |
+| Dec 20, 2026 | A user whose only membership is deactivated sees an "access ended" screen (with a small "Create an organization" link), not onboarding |
+| Dec 20, 2026 | Primary home required on staff invites (org has homes by then); optional for admin invites |
+| Dec 20, 2026 | Team page: Active / Deactivated tabs; pending invites on Active; Reactivate on Deactivated; list capped at 500 (paging → Later) |
+| Dec 20, 2026 | Invites sent by an admin stay valid after that admin is deactivated (the invite belongs to the org) |
+| Dec 20, 2026 | Invites are bound to the invited email: whoever is signed in with that verified email joins the org with the invite's role; roles in other orgs are irrelevant |
+| Dec 20, 2026 | Invite form offers Staff or Admin; role can also be changed later on the Team page |
+| Dec 20, 2026 | Joining another org by invite is always allowed (for now); only *creating* an org is blocked for existing members |
+| Dec 20, 2026 | 5.0 review: new error code `RATE_LIMITED` (+ `retryAfter` ms) for every rate limit, auth and invites |
+| Dec 20, 2026 | Code requests (reset, resend verification) limited 5/hour per email before a code is created, so spam can't keep cancelling a victim's live code; auth sends 10/hour per email + 100/hour global cap |
+| Dec 20, 2026 | Accepted: account existence still leaks via sign-up, code resend and timing; the library's 10-wrong-codes lockout (1h targeted denial) can't be fixed in v1 |
+| Dec 20, 2026 | Root tsconfig `target` → ES2020 (type-checking only) |
+| Dec 20, 2026 | 5.0 backend and its screens land in **one** commit (verification breaks the old sign-in/sign-up screens) |
 | Dec 12, 2026 | Org status machine: pending→approved/rejected · rejected→approved (platform) · rejected→pending (org admin `resubmit`) · approved→suspended · suspended→approved (`reinstate`); everything else `CONFLICT` |
 
 ---
@@ -784,6 +817,11 @@ Findings from reviews, parked under the step that fixes them.
 
 Newest first. One or two lines per session.
 
+- **Dec 20, 2026** — 5.0 auth hardening built: `@convex-dev/auth` 0.0.100 (bug A/B regression tests), OTP verify + reset (8 digits, 15 min), lowercase emails, Google `email_verified`, Resend component + rate limiter (`authCodeRequest` 5/h, `authEmail` 10/h, global 100/h), hourly email cleanup, `RATE_LIMITED`, dev-only code logging; UI: code step, forgot password, `redirectTo` + `safeRedirect`, session-ended redirect. senior-architect APPROVE WITH CHANGES on backend, all fixes applied. 237 tests. UI not yet reviewed or clicked through.
+- **Dec 20, 2026** — Step 5 grilling done: Baba settled model Q1–Q6 and grilling Q1–Q9 (dev-only link logging, access-ended screen, staff primary home required, Active/Deactivated tabs, 500 cap, invites outlive their sender, invite = the invited email's account, Staff/Admin on invite, joining by invite always allowed). Logged in §11.
+- **Dec 20, 2026** — Step 5 domain model written (`docs/step-5-phase0-domain-model.md`): invites table + state machine, member transitions, last-admin index, 7 invariants, 13 edge cases; glossary gains Invite, Invite Status, Verified Email, Deactivated Member, Last Admin, Platform Admin, Org Status ("pending" must be qualified).
+- **Dec 20, 2026** — Step 5 Phase 0 research done (`docs/step-5-phase0-research.md`): Convex Auth 0.0.96 has security bugs that go live with email verification → upgrade to 0.0.100 first. Baba took all recommended defaults (§11). Domain modeling next.
+- **Dec 20, 2026** — Baba granted platform admin and clicked through Steps 3 + 4: all passed. Steps 3 and 4 marked ✅. Step 5 Phase 0 started.
 - **Dec 20, 2026** — Committed Step 3 UI (`088273e`) + README (`18e6dc5`). frontend-god built Step 4 UI (pending/rejected/suspended screen with resubmit, `FirstHomeGate` approval redirect, `/admin/orgs`). senior-architect: APPROVE WITH CHANGES; all fixes applied, 151 tests green (`resolveSlug` inactive adds `orgId`/`role`, shared `lib/platformRules.ts`, `note` error field, note carry-over key, dead `AddFirstHomeAction`). Support contact → Later; org picker → Step 5.
 - **Dec 20, 2026** — Committed Step 4 backend (`5a1e699`). Reopened Step 3; frontend-god built Settings → Homes, home switcher, `/onboarding/home`, `[orgSlug]/error.tsx`, sub-page titles, Dash first-home action. backend-demon added `primaryHomeId`/`memberId` to `resolveSlug` + shared `lib/homeRules.ts`. senior-architect: APPROVE WITH CHANGES; all must-fix + nice-to-haves applied (focus handling, mid-save close guard, 375px dialog/select, server errors carry `field`, per-member switcher key). tsc/lint/build/146 tests green. Uncommitted.
 - **Dec 20, 2026** — Project audit: tsc/lint/build/131 tests green. Rewrote `README.md` (was create-next-app boilerplate). Found Step 3 UI never built (Settings → Homes, home switcher, `/onboarding/home`), which Step 4's approval redirect depends on. Waiting on Baba's call.

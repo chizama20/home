@@ -2,7 +2,10 @@
 
 import { createContext, use, useEffect, useMemo, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { useConvexAuth } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
+
+import { signInUrl } from "@/lib/safe-redirect";
 
 import type { api } from "../../../../convex/_generated/api";
 import { useResolveSlug } from "../api/use-resolve-slug";
@@ -35,7 +38,17 @@ export const CurrentOrgProvider = ({
   children,
 }: CurrentOrgProviderProps) => {
   const router = useRouter();
+  const { isLoading: authLoading, isAuthenticated } = useConvexAuth();
   const { data } = useResolveSlug(slug);
+
+  // The session ended with the tab open (refresh token expired or revoked):
+  // queries are skipped and would leave the skeleton up forever. Sign in
+  // again and come back here.
+  useEffect(() => {
+    if (authLoading || isAuthenticated) return;
+    const { pathname, search } = window.location;
+    router.replace(signInUrl(`${pathname}${search}`));
+  }, [authLoading, isAuthenticated, router]);
 
   // Not a member, no such org, or a non-canonical URL: same answer for all.
   useEffect(() => {

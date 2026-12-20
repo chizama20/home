@@ -1,0 +1,60 @@
+import { expect, test } from "vitest";
+import { internal } from "./_generated/api";
+import { newTest, type Test } from "./test.helpers";
+
+async function snapshot(t: Test) {
+  return await t.run(async (ctx) => ({
+    users: await ctx.db.query("users").take(100),
+    accounts: await ctx.db.query("authAccounts").take(100),
+  }));
+}
+
+test("auditDuplicateEmails groups case-only duplicates, reports non-normalized rows, and writes nothing", async () => {
+  const t = newTest();
+  const { mixedCaseId, lowerId } = await t.run(async (ctx) => {
+    const mixedCaseId = await ctx.db.insert("users", {
+      name: "Ann Upper",
+      email: "Ann@Example.com",
+    });
+    await ctx.db.insert("authAccounts", {
+      userId: mixedCaseId,
+      provider: "password",
+      providerAccountId: "Ann@Example.com",
+      secret: "hash-must-not-leak",
+    });
+    const lowerId = await ctx.db.insert("users", {
+      name: "Ann Google",
+      email: "ann@example.com",
+      emailVerificationTime: Date.now(),
+    });
+    await ctx.db.insert("authAccounts", {
+      userId: lowerId,
+      provider: "google",
+      providerAccountId: "google-sub-ann",
+    });
+    await ctx.db.insert("users", { name: "Solo", email: "solo@example.com" });
+    await ctx.db.insert("users", { name: "No Email" });
+    return { mixedCaseId, lowerId };
+  });
+  const before = await snapshot(t);
+
+  const result = await t.query(internal.users.auditDuplicateEmails, {});
+
+  expect(result.scanned).toBe(4);
+  expect(result.truncated).toBe(false);
+  expect(result.duplicateGroups).toHaveLength(1);
+  const [group] = result.duplicateGroups;
+  expect(group.email).toBe("ann@example.com");
+  expect(group.users.map((user) => user.userId).sort()).toEqual([mixedCaseId, lowerId].sort());
+  const google = group.users.find((user) => user.userId === lowerId);
+  expect(google).toMatchObject({
+    emailVerified: true,
+    providers: [{ provider: "google", emailVerified: false }],
+  });
+
+  expect(result.nonNormalized.map((user) => user.userId)).toEqual([mixedCaseId]);
+  expect(result.nonNormalized[0].email).toBe("Ann@Example.com");
+  expect(JSON.stringify(result)).not.toContain("hash-must-not-leak");
+
+  expect(await snapshot(t)).toEqual(before);
+});
