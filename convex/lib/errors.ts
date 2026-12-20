@@ -10,14 +10,26 @@ export const ERROR_CODES = [
   "CONFLICT",
 ] as const;
 
-export type ErrorCode = (typeof ERROR_CODES)[number];
+export type AppErrorCode = (typeof ERROR_CODES)[number];
 
-export type AppErrorData = { code: ErrorCode; message: string };
+// Form inputs a VALIDATION/CONFLICT error can point at, so forms route errors
+// by field instead of by message text.
+export type AppErrorField = "name" | "slug" | "timezone" | "address";
 
-// Usage: `throw appError("CONFLICT", "That URL is taken")`.
+export type AppErrorData = {
+  code: AppErrorCode;
+  message: string;
+  field?: AppErrorField;
+};
+
+// Usage: `throw appError("CONFLICT", "That URL is taken", "slug")`.
+// Pass `field` only when the error is about one form input.
 export function appError(
-  code: ErrorCode,
+  code: AppErrorCode,
   message: string,
+  field?: AppErrorField,
 ): ConvexError<AppErrorData> {
-  return new ConvexError({ code, message });
+  return new ConvexError(
+    field === undefined ? { code, message } : { code, message, field },
+  );
 }

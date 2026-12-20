@@ -24,13 +24,13 @@ export const create = mutation({
     const name = args.name.trim();
     const nameError = validateOrgName(name);
     if (nameError !== null) {
-      throw appError("VALIDATION", nameError);
+      throw appError("VALIDATION", nameError, "name");
     }
 
     const slug = normalizeSlug(args.slug);
     const slugError = validateSlug(slug);
     if (slugError !== null) {
-      throw appError("VALIDATION", slugError);
+      throw appError("VALIDATION", slugError, "slug");
     }
 
     // One org per person: any active membership blocks creating another.
@@ -49,7 +49,7 @@ export const create = mutation({
       .withIndex("by_slug", (q) => q.eq("slug", slug))
       .first();
     if (taken !== null) {
-      throw appError("CONFLICT", "That URL is already taken");
+      throw appError("CONFLICT", "That URL is already taken", "slug");
     }
 
     // Unusable until a platform admin approves it (requireMember).
@@ -117,7 +117,7 @@ export const resubmit = mutation({
       name = args.name.trim();
       const nameError = validateOrgName(name);
       if (nameError !== null) {
-        throw appError("VALIDATION", nameError);
+        throw appError("VALIDATION", nameError, "name");
       }
     }
 
@@ -190,6 +190,9 @@ export const myMemberships = query({
 // included only for a rejected org and only to its admins (so they can fix
 // and resubmit); suspension notes are never exposed. Org functions still
 // throw ORG_INACTIVE via requireMember.
+// The active variant also carries the caller's own memberId and
+// primaryHomeId (the home switcher's default). primaryHomeId may point at a
+// since-archived home; the client falls back when it isn't in homes.list.
 // Never null for an org myMemberships lists (both require an active
 // membership in an existing org), so `/` and `/[orgSlug]` can't loop.
 export const resolveSlug = query({
@@ -201,6 +204,8 @@ export const resolveSlug = query({
       orgId: v.id("orgs"),
       name: v.string(),
       role: memberRoleValidator,
+      memberId: v.id("members"),
+      primaryHomeId: v.optional(v.id("homes")),
     }),
     v.object({
       kind: v.literal("inactive"),
@@ -238,6 +243,10 @@ export const resolveSlug = query({
       orgId: org._id,
       name: org.name,
       role: member.role,
+      memberId: member._id,
+      ...(member.primaryHomeId === undefined
+        ? {}
+        : { primaryHomeId: member.primaryHomeId }),
     };
   },
 });

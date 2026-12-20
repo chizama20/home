@@ -14,6 +14,7 @@ import type * as http from "../http.js";
 import type * as lib_access from "../lib/access.js";
 import type * as lib_audit from "../lib/audit.js";
 import type * as lib_errors from "../lib/errors.js";
+import type * as lib_homeRules from "../lib/homeRules.js";
 import type * as lib_platformAudit from "../lib/platformAudit.js";
 import type * as lib_slug from "../lib/slug.js";
 import type * as lib_timezones from "../lib/timezones.js";
@@ -37,6 +38,7 @@ declare const fullApi: ApiFromModules<{
   "lib/access": typeof lib_access;
   "lib/audit": typeof lib_audit;
   "lib/errors": typeof lib_errors;
+  "lib/homeRules": typeof lib_homeRules;
   "lib/platformAudit": typeof lib_platformAudit;
   "lib/slug": typeof lib_slug;
   "lib/timezones": typeof lib_timezones;

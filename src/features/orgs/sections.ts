@@ -13,3 +13,24 @@ export type OrgSection = (typeof ORG_SECTIONS)[number];
 // Where an org link points. Dash is the landing page for every role.
 export const orgPath = (slug: string, section: OrgSection = "dash") =>
   `/${slug}/${section}`;
+
+// Pages one level below a section, e.g. Settings → Homes.
+export const SUB_PAGES = {
+  homes: { section: "settings", label: "Homes" },
+} as const satisfies Record<string, { section: OrgSection; label: string }>;
+
+export type SubPage = keyof typeof SUB_PAGES;
+
+export const subPagePath = (slug: string, page: SubPage) =>
+  `${orgPath(slug, SUB_PAGES[page].section)}/${page}`;
+
+const SUB_PAGE_NAMES = Object.keys(SUB_PAGES) as SubPage[];
+
+// The sub-page behind a URL segment under `section`, or null.
+export const findSubPage = (
+  section: string | undefined,
+  segment: string | undefined,
+): SubPage | null =>
+  SUB_PAGE_NAMES.find(
+    (page) => page === segment && SUB_PAGES[page].section === section,
+  ) ?? null;

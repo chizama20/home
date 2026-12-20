@@ -1,8 +1,10 @@
 import { describe, expect, test } from "vitest";
 import { api } from "./_generated/api";
+import { HOME_ADDRESS_MAX, HOME_NAME_MAX } from "./lib/homeRules";
 import {
   auditRows,
   expectCode,
+  expectError,
   newTest,
   seed,
   signIn,
@@ -387,15 +389,16 @@ describe("archived home guards", () => {
 });
 
 describe("last-active-home protection", () => {
-  test("archiving the only active home is CONFLICT", async () => {
+  test("archiving the only active home is CONFLICT with no field", async () => {
     const t = newTest();
     const { orgA } = await seed(t);
-    await expectCode(
+    await expectError(
       orgA.admin.client.mutation(api.homes.archive, {
         orgId: orgA.orgId,
         homeId: orgA.homeId,
       }),
       "CONFLICT",
+      undefined,
     );
     const homes = await orgA.admin.client.query(api.homes.list, { orgId: orgA.orgId });
     expect(homes.map((h) => h._id)).toEqual([orgA.homeId]);
@@ -432,16 +435,17 @@ describe("last-active-home protection", () => {
 });
 
 describe("homes business rules", () => {
-  test("duplicate name on create is CONFLICT, case-insensitively", async () => {
+  test("duplicate name on create is CONFLICT on field name, case-insensitively", async () => {
     const t = newTest();
     const { orgA } = await seed(t);
-    await expectCode(
+    await expectError(
       orgA.admin.client.mutation(api.homes.create, {
         orgId: orgA.orgId,
         name: " MAPLE house ",
         timezone: TZ,
       }),
       "CONFLICT",
+      "name",
     );
   });
 
@@ -456,7 +460,7 @@ describe("homes business rules", () => {
     expect(homeId).toBeDefined();
   });
 
-  test("duplicate name on update is CONFLICT, case-insensitively", async () => {
+  test("duplicate name on update is CONFLICT on field name, case-insensitively", async () => {
     const t = newTest();
     const { orgA } = await seed(t);
     const oak = await orgA.admin.client.mutation(api.homes.create, {
@@ -464,7 +468,7 @@ describe("homes business rules", () => {
       name: "Oak House",
       timezone: TZ,
     });
-    await expectCode(
+    await expectError(
       orgA.admin.client.mutation(api.homes.update, {
         orgId: orgA.orgId,
         homeId: oak,
@@ -472,6 +476,7 @@ describe("homes business rules", () => {
         timezone: TZ,
       }),
       "CONFLICT",
+      "name",
     );
   });
 
@@ -490,25 +495,26 @@ describe("homes business rules", () => {
   });
 
   test.each(["Not/A_Zone", "EST", "US/Eastern", "america/detroit", ""])(
-    "invalid timezone %j is VALIDATION",
+    "invalid timezone %j is VALIDATION on field timezone",
     async (timezone) => {
       const t = newTest();
       const { orgA } = await seed(t);
-      await expectCode(
+      await expectError(
         orgA.admin.client.mutation(api.homes.create, {
           orgId: orgA.orgId,
           name: "Oak House",
           timezone,
         }),
         "VALIDATION",
+        "timezone",
       );
     },
   );
 
-  test("invalid timezone on update is VALIDATION", async () => {
+  test("invalid timezone on update is VALIDATION on field timezone", async () => {
     const t = newTest();
     const { orgA } = await seed(t);
-    await expectCode(
+    await expectError(
       orgA.admin.client.mutation(api.homes.update, {
         orgId: orgA.orgId,
         homeId: orgA.homeId,
@@ -516,19 +522,63 @@ describe("homes business rules", () => {
         timezone: "Mars/Olympus_Mons",
       }),
       "VALIDATION",
+      "timezone",
     );
   });
 
-  test("too-short name is VALIDATION", async () => {
+  test("too-short name is VALIDATION on field name", async () => {
     const t = newTest();
     const { orgA } = await seed(t);
-    await expectCode(
+    await expectError(
       orgA.admin.client.mutation(api.homes.create, {
         orgId: orgA.orgId,
         name: " a ",
         timezone: TZ,
       }),
       "VALIDATION",
+      "name",
+    );
+  });
+
+  test("too-long name on update is VALIDATION on field name", async () => {
+    const t = newTest();
+    const { orgA } = await seed(t);
+    await expectError(
+      orgA.admin.client.mutation(api.homes.update, {
+        orgId: orgA.orgId,
+        homeId: orgA.homeId,
+        name: "x".repeat(HOME_NAME_MAX + 1),
+        timezone: TZ,
+      }),
+      "VALIDATION",
+      "name",
+    );
+  });
+
+  test("too-long address is VALIDATION on field address, on create and update", async () => {
+    const t = newTest();
+    const { orgA } = await seed(t);
+    const address = "x".repeat(HOME_ADDRESS_MAX + 1);
+    await expectError(
+      orgA.admin.client.mutation(api.homes.create, {
+        orgId: orgA.orgId,
+        name: "Oak House",
+        timezone: TZ,
+        address,
+      }),
+      "VALIDATION",
+      "address",
+    );
+    await expectError(
+      orgA.admin.client.mutation(api.homes.update, {
+        orgId: orgA.orgId,
+        homeId: orgA.homeId,
+        name: "Maple House",
+        timezone: TZ,
+        address,
+      }),
+      "VALIDATION",
+      "address",
     );
   });
 });

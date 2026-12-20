@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import {
   Empty,
   EmptyDescription,
@@ -20,11 +22,13 @@ interface SectionEmptyProps {
   section: OrgSection;
   title: RoleText;
   description: RoleText;
+  // The one action that fills this section, once it exists (PLAN.md §11).
+  action?: ReactNode;
 }
 
 // The empty state for a whole section, with copy per role where admins and
 // staff use the section differently.
-export const SectionEmpty = ({ section, title, description }: SectionEmptyProps) => {
+export const SectionEmpty = ({ section, title, description, action }: SectionEmptyProps) => {
   const { role } = useCurrentOrg();
   const Icon = navItem(section).icon;
   const forRole = (text: RoleText) => (typeof text === "string" ? text : text[role]);
@@ -38,6 +42,7 @@ export const SectionEmpty = ({ section, title, description }: SectionEmptyProps)
         <EmptyTitle>{forRole(title)}</EmptyTitle>
         <EmptyDescription>{forRole(description)}</EmptyDescription>
       </EmptyHeader>
+      {action}
     </Empty>
   );
 };

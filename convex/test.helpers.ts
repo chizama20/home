@@ -7,7 +7,7 @@ import { expect } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
-import type { ErrorCode } from "./lib/errors";
+import type { AppErrorCode, AppErrorField } from "./lib/errors";
 
 const modules = import.meta.glob("./**/*.ts");
 
@@ -135,12 +135,26 @@ export async function seed(t: Test) {
 // Asserts the promise rejects with a ConvexError carrying `code`.
 export async function expectCode(
   promise: Promise<unknown>,
-  code: ErrorCode,
+  code: AppErrorCode,
 ): Promise<void> {
   await expect(promise).rejects.toSatisfy((err: unknown) => {
     const data = (err as { data?: { code?: unknown } }).data;
     return data?.code === code;
   }, `expected ConvexError with code ${code}`);
+}
+
+// Asserts the promise rejects with a ConvexError carrying `code` and exactly
+// `field`: undefined means the error must have no `field` key at all.
+export async function expectError(
+  promise: Promise<unknown>,
+  code: AppErrorCode,
+  field: AppErrorField | undefined,
+): Promise<void> {
+  await expect(promise).rejects.toSatisfy((err: unknown) => {
+    const data = (err as { data?: Record<string, unknown> }).data;
+    if (data?.code !== code) return false;
+    return field === undefined ? !("field" in data) : data.field === field;
+  }, `expected ConvexError with code ${code} and field ${field ?? "(none)"}`);
 }
 
 // Audit rows in an org with the given action, oldest first.

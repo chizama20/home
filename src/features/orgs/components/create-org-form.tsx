@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { TriangleAlertIcon } from "lucide-react";
 
+import { FormAlert } from "@/components/form-alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { getErrorCode, getErrorMessage } from "@/lib/errors";
+import { getErrorField, getErrorMessage } from "@/lib/errors";
 import {
   ORG_NAME_MAX,
   SLUG_MAX,
@@ -24,16 +24,13 @@ const subscribeToNothing = () => () => {};
 const getHost = () => window.location.host;
 const getServerHost = () => "";
 
-// Server VALIDATION and CONFLICT messages name the field they're about
-// ("Organization name must…", "That URL is already taken"). Anything else,
-// like "You already belong to an organization", belongs to the whole form.
+// The server tags VALIDATION and CONFLICT errors with the field they're about.
+// Anything untagged, like "You already belong to an organization", belongs to
+// the whole form.
 function toServerError(err: unknown): ServerError {
   const message = getErrorMessage(err, "Could not create the organization. Try again.");
-  const code = getErrorCode(err);
-  if (code === "VALIDATION" || code === "CONFLICT") {
-    if (message.startsWith("Organization name")) return { field: "name", message };
-    if (message.includes("URL")) return { field: "slug", message };
-  }
+  const field = getErrorField(err);
+  if (field === "name" || field === "slug") return { field, message };
   return { field: "form", message };
 }
 
@@ -113,15 +110,7 @@ export const CreateOrgForm = () => {
 
   return (
     <form className="space-y-5" onSubmit={onSubmit} noValidate>
-      {formMessage && (
-        <div
-          role="alert"
-          className="flex items-center gap-x-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive"
-        >
-          <TriangleAlertIcon className="size-4 shrink-0" />
-          <p>{formMessage}</p>
-        </div>
-      )}
+      {formMessage && <FormAlert>{formMessage}</FormAlert>}
 
       <div className="space-y-1.5">
         <label htmlFor="org-name" className="text-sm font-medium">

@@ -6,7 +6,9 @@ import {
   auditRows,
   createPendingOrg,
   expectCode,
+  expectError,
   newTest,
+  seed,
   signIn,
   signInPlatformAdmin,
   type Test,
@@ -41,10 +43,52 @@ describe("orgs.create", () => {
   test("a member of a pending org still can't create a second org", async () => {
     const t = newTest();
     const { admin } = await createPendingOrg(t, "A");
-    await expectCode(
+    await expectError(
       admin.client.mutation(api.orgs.create, { name: "Second", slug: "second" }),
       "CONFLICT",
+      undefined,
     );
+  });
+
+  test("an invalid name is VALIDATION on field name", async () => {
+    const t = newTest();
+    const user = await signIn(t, "Founder");
+    await expectError(
+      user.client.mutation(api.orgs.create, { name: " x ", slug: "valid-slug" }),
+      "VALIDATION",
+      "name",
+    );
+  });
+
+  test.each(["ab", "Bad_Slug!", "-lead", "double--hyphen", "onboarding"])(
+    "invalid or reserved slug %j is VALIDATION on field slug",
+    async (slug) => {
+      const t = newTest();
+      const user = await signIn(t, "Founder");
+      await expectError(
+        user.client.mutation(api.orgs.create, { name: "Good Name", slug }),
+        "VALIDATION",
+        "slug",
+      );
+    },
+  );
+
+  test("a taken slug is CONFLICT on field slug", async () => {
+    const t = newTest();
+    const { slug } = await createPendingOrg(t, "A");
+    const user = await signIn(t, "Founder");
+    await expectError(
+      user.client.mutation(api.orgs.create, { name: "Other Org", slug }),
+      "CONFLICT",
+      "slug",
+    );
+    const orgs = await t.run(async (ctx) =>
+      ctx.db
+        .query("orgs")
+        .withIndex("by_slug", (q) => q.eq("slug", slug))
+        .take(5),
+    );
+    expect(orgs).toHaveLength(1);
   });
 });
 
@@ -113,7 +157,7 @@ describe("orgs.resolveSlug", () => {
     });
   });
 
-  test("approved org returns active with orgId, name and role", async () => {
+  test("approved org returns active with orgId, name, role and memberId", async () => {
     const t = newTest();
     const { orgId, slug, admin } = await createPendingOrg(t, "A");
     await setStatus(t, orgId, "approved");
@@ -122,7 +166,94 @@ describe("orgs.resolveSlug", () => {
       orgId,
       name: "Org A",
       role: "admin",
+      memberId: admin.memberId,
     });
+  });
+
+  test("active result carries each caller's own memberId and primaryHomeId", async () => {
+    const t = newTest();
+    const { orgA, staffA } = await seed(t);
+    await orgA.admin.client.mutation(api.members.setPrimaryHome, {
+      orgId: orgA.orgId,
+      memberId: staffA.memberId,
+      homeId: orgA.homeId,
+    });
+    expect(
+      await staffA.client.query(api.orgs.resolveSlug, { slug: "org-a" }),
+    ).toEqual({
+      kind: "active",
+      orgId: orgA.orgId,
+      name: "Org A",
+      role: "staff",
+      memberId: staffA.memberId,
+      primaryHomeId: orgA.homeId,
+    });
+    // The admin has no primary home: the field is absent, and staff's
+    // membership doesn't bleed into the admin's result.
+    const forAdmin = await orgA.admin.client.query(api.orgs.resolveSlug, {
+      slug: "org-a",
+    });
+    expect(forAdmin).toEqual({
+      kind: "active",
+      orgId: orgA.orgId,
+      name: "Org A",
+      role: "admin",
+      memberId: orgA.admin.memberId,
+    });
+    expect(forAdmin).not.toHaveProperty("primaryHomeId");
+  });
+
+  test("a primary home that was since archived is still returned", async () => {
+    const t = newTest();
+    const { orgA, staffA } = await seed(t);
+    const spare = await orgA.admin.client.mutation(api.homes.create, {
+      orgId: orgA.orgId,
+      name: "Spare House",
+      timezone: "America/Detroit",
+    });
+    await orgA.admin.client.mutation(api.members.setPrimaryHome, {
+      orgId: orgA.orgId,
+      memberId: staffA.memberId,
+      homeId: spare,
+    });
+    await orgA.admin.client.mutation(api.homes.archive, {
+      orgId: orgA.orgId,
+      homeId: spare,
+    });
+    // The client falls back when the id isn't among homes.list.
+    expect(
+      await staffA.client.query(api.orgs.resolveSlug, { slug: "org-a" }),
+    ).toMatchObject({ kind: "active", primaryHomeId: spare });
+  });
+
+  test.each(["pending", "rejected", "suspended"] as const)(
+    "a %s org never reveals memberId or primaryHomeId",
+    async (status) => {
+      const t = newTest();
+      const { orgA, staffA } = await seed(t);
+      await orgA.admin.client.mutation(api.members.setPrimaryHome, {
+        orgId: orgA.orgId,
+        memberId: staffA.memberId,
+        homeId: orgA.homeId,
+      });
+      await setStatus(t, orgA.orgId, status);
+      expect(
+        await staffA.client.query(api.orgs.resolveSlug, { slug: "org-a" }),
+      ).toEqual({ kind: "inactive", status, name: "Org A" });
+    },
+  );
+
+  test("a member of another org gets null, not org B's primary home", async () => {
+    const t = newTest();
+    const { orgA, orgB } = await seed(t);
+    await orgB.admin.client.mutation(api.members.setPrimaryHome, {
+      orgId: orgB.orgId,
+      memberId: orgB.admin.memberId,
+      homeId: orgB.homeId,
+    });
+    expect(
+      await orgA.admin.client.query(api.orgs.resolveSlug, { slug: "org-b" }),
+    ).toBeNull();
   });
 
   test("non-member gets null for a pending org (status not revealed)", async () => {
@@ -258,6 +389,7 @@ describe("orgs.resubmit", () => {
       orgId,
       name: "Org A",
       role: "admin",
+      memberId: admin.memberId,
     });
   });
 
@@ -294,9 +426,10 @@ describe("orgs.resubmit", () => {
   test("an invalid name is VALIDATION and changes nothing", async () => {
     const t = newTest();
     const { orgId, admin } = await rejectedOrg(t);
-    await expectCode(
+    await expectError(
       admin.client.mutation(api.orgs.resubmit, { orgId, name: " x " }),
       "VALIDATION",
+      "name",
     );
     expect(await getOrgDoc(t, orgId)).toMatchObject({
       status: "rejected",

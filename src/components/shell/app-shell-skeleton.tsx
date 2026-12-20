@@ -1,4 +1,5 @@
 import { Skeleton } from "@/components/ui/skeleton";
+import { HomeSwitcherSkeleton } from "./home-switcher";
 import { HeaderFrame, MobileNavFrame, RailFrame, ShellFrame } from "./shell-frame";
 
 const RAIL_ITEMS = 6;
@@ -45,8 +46,11 @@ export const AppShellSkeleton = () => (
             <Skeleton className="h-3 w-24 md:hidden" />
             <Skeleton className="h-6 w-32" />
           </div>
-          <div className="flex size-11 shrink-0 items-center justify-center md:hidden">
-            <Skeleton className="size-8 rounded-full" />
+          <div className="flex shrink-0 items-center gap-2">
+            <HomeSwitcherSkeleton />
+            <div className="flex size-11 shrink-0 items-center justify-center md:hidden">
+              <Skeleton className="size-8 rounded-full" />
+            </div>
           </div>
         </HeaderFrame>
       }

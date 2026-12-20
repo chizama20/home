@@ -9,12 +9,12 @@
 
 | | |
 |---|---|
-| **Current step** | **Step 4 — Org approval + pending screen** (backend done + reviewed, uncommitted) |
-| **Next action** | frontend-god builds pending screen + `/admin/orgs` |
+| **Current step** | **Step 3 (reopened) — Homes UI**, then Step 4 UI (Step 4 backend committed `5a1e699`) |
+| **Next action** | Step 3 UI built (uncommitted, all checks green) → review fixes applied → **Baba click-through**, then two commits (Step 3, README) |
 | **Branch** | `develop` |
-| **Last commit** | `98756ce` Update PLAN.md (code: `46f1445` Step 3) |
+| **Last commit** | `5a1e699` Step 4 backend |
 | **Blocked on** | nothing |
-| **Last updated** | Dec 13, 2026 |
+| **Last updated** | Dec 20, 2026 |
 
 ---
 
@@ -25,8 +25,8 @@
 | 0 | Housekeeping (Google auth, proxy rename, tokens) | ✅ Done — `389b17b` |
 | 1 | Org admin creates an org | ✅ Done — `4349ed9` |
 | 2 | Sidebar shell | ✅ Done — `bb5949f` |
-| 3 | Homes + audit + full access layer | ✅ Done — `46f1445` |
-| 4 | Org approval + pending screen | 🔨 **Current** — backend done + reviewed (uncommitted), UI next |
+| 3 | Homes + audit + full access layer | 🔨 **Reopened** — backend ✅ `46f1445`, UI built + review fixes applied (uncommitted) — Baba click-through next |
+| 4 | Org approval + pending screen | 🔨 Backend ✅ `5a1e699`, UI after Step 3 UI |
 | 5 | Team and invites | ⬜ |
 | 6a | Shifts — model and week grid | ⬜ |
 | 6b | Shifts — publish and notify | ⬜ |
@@ -248,11 +248,21 @@ src/lib/errors.ts   shared error mapper: codes → friendly messages (also plain
 - `access.ts` → `orgQuery` / `orgMutation` / `adminQuery` / `adminMutation` + `getOwned` (`NOT_FOUND` for other orgs' docs)
 - ESLint `no-restricted-imports` on `convex/_generated/server` outside `convex/lib/` (allow-list: `users.ts`, `auth.ts`, onboarding)
 - Settings → Homes: list, add, edit, archive (not the last active home)
-- Home switcher in the header
+- Home switcher in the header 
 - Onboarding also asks for the first home (name + time zone)
 - Tests: cross-org → `FORBIDDEN`; other org's doc → `NOT_FOUND`; staff on admin mutation → `FORBIDDEN`; last-admin protection holds
 
 **Done when:** homes CRUD works with audit rows · cross-org tests pass
+
+**Status (Dec 20, 2026): reopened.** Backend shipped in `46f1445`; the UI was never built, and Step 4's approval redirect lands on `/onboarding/home`.
+
+- [x] Backend: homes CRUD, audit log, access wrappers, `getOwned`, ESLint guard, tests
+- [x] frontend-god: Settings → Homes (list, add, edit, archive; last active home can't be archived)
+- [x] frontend-god: home switcher in header + skeleton placeholder (`CurrentHomeProvider`, localStorage by `orgId`, defaults to primary home, archived → silent fallback, no "All homes")
+- [x] frontend-god: `/onboarding/home` (name + time zone, default `America/Detroit`) → Dash
+- [x] frontend-god: Step 3 deferred fixes in §12 (`[orgSlug]/error.tsx`, sub-page header titles, Dash "Add your first home")
+- [x] backend-demon: add `primaryHomeId` (+ `memberId`) to `resolveSlug` active result → switcher defaults to primary home; share home field limits (2/80/200) from a `convex/lib` module instead of the copy in `src/features/homes/validation.ts`
+- [ ] senior-architect review · Baba manual test · commit
 
 ---
 
@@ -687,6 +697,9 @@ convex/  orgs  homes  members  invites  platform  shifts  shiftRequests  availab
 | Nov 14, 2026 | `setPrimaryHome` admin-only — staff cannot set their own preferred home for now |
 | Dec 12, 2026 | Platform review actions (approve/reject/suspend/reinstate) audited in a separate `platformAuditLog` table (`actorId: Id<"platformAdmins">`, `by_orgId`) — keeps ADR 0003 intact and keeps platform actions out of org-visible audit |
 | Dec 12, 2026 | Suspension is reversible via a separate `reinstateOrg` (suspended → approved), distinct from first-time approval |
+| Dec 20, 2026 | Settings → Homes is a sub-page (`/[orgSlug]/settings/homes`, admin only); add/edit in a dialog, archive via confirm dialog |
+| Dec 20, 2026 | Home switcher: selection per device in localStorage keyed by `memberId` (shared house tablets), syncs across tabs; order = saved → primary home → first active alphabetically; hidden when no homes |
+| Dec 20, 2026 | Time zone picker: native select of 8 US zones, `America/Detroit` first; a saved zone outside the list is kept as an extra option |
 | Dec 12, 2026 | Org status machine: pending→approved/rejected · rejected→approved (platform) · rejected→pending (org admin `resubmit`) · approved→suspended · suspended→approved (`reinstate`); everything else `CONFLICT` |
 
 ---
@@ -708,15 +721,15 @@ Findings from reviews, parked under the step that fixes them.
 - [x] `src/lib/errors.ts` imports `AppErrorData` from `convex/lib/errors.ts`
 
 **Step 3** (from Step 2 final review)
-- [ ] Decide home-switcher storage before building: home NOT in the URL; `CurrentHomeProvider` inside `CurrentOrgProvider`, reads `homes.list` via `orgQuery`, selection in localStorage keyed by `orgId`, defaults to `members.primaryHomeId`. Decide on admin "All homes".
-- [ ] Switcher slot in `app-header.tsx` **and** a placeholder in the shared `HeaderFrame` skeleton (no layout shift)
-- [ ] Add `src/app/[orgSlug]/error.tsx` once real org queries land (keeps the rail on page errors)
-- [ ] Header titles for sub-pages (e.g. Settings → Homes); today the title comes from the top-level nav item only
-- [ ] Admin Dash empty state gets an "Add your first home" action
+- [x] Decide home-switcher storage before building: home NOT in the URL; `CurrentHomeProvider` inside `CurrentOrgProvider`, reads `homes.list` via `orgQuery`, selection in localStorage keyed by `orgId`, defaults to `members.primaryHomeId`. Decide on admin "All homes".
+- [x] Switcher slot in `app-header.tsx` **and** a placeholder in the shared `HeaderFrame` skeleton (no layout shift)
+- [x] Add `src/app/[orgSlug]/error.tsx` once real org queries land (keeps the rail on page errors)
+- [x] Header titles for sub-pages (e.g. Settings → Homes); today the title comes from the top-level nav item only
+- [x] Admin Dash empty state gets an "Add your first home" action
 
 **Step 4**
 - [x] `resolveSlug` must never return `null` for an org that `myMemberships` still lists — otherwise `/` ↔ `/x/dash` redirect loop. The tagged result avoids it; keep it explicit. *(verified by senior-architect, Dec 12)*
-- [ ] `CurrentOrgProvider` must narrow `resolveSlug` to `kind: "active"` and route `inactive` to the pending screen — fixes the current tsc errors in `app-shell.tsx` / `section-empty.tsx`; must land in the same commit as the backend
+- [x] `CurrentOrgProvider` must narrow `resolveSlug` to `kind: "active"` and route `inactive` to the pending screen — fixes the current tsc errors in `app-shell.tsx` / `section-empty.tsx`; must land in the same commit as the backend
 - [ ] `/admin/orgs` guarded by `platform.viewer` (UI routing only — server guard stays in `platformAdminQuery`/`Mutation`)
 
 **Later** (from Step 4 review)
@@ -728,13 +741,14 @@ Findings from reviews, parked under the step that fixes them.
 - [ ] **Skeleton hangs if client auth is lost** (refresh token expires/revoked with tab open): in `CurrentOrgProvider`, when `useConvexAuth()` is not loading and not authenticated → `router.replace("/auth")`. Do with the `redirectTo` work below.
 - [ ] `team.list` must be an `adminQuery` — `AdminOnly` is UI only, never the guard
 - [ ] **Deep links lost at sign-in:** proxy sends to `/auth`, sign-in goes to `/`, so `/invite/[token]` would lose the token. Proxy adds `?redirectTo=<path>`; sign-in follows it **only** for relative paths starting with `/` and not `//` (no open redirect).
+- [ ] Sign-up errors: `convex/auth.ts` throws plain-string `ConvexError`s for name/password checks (no `code`/`field`) → move to `appError` with `field` so the sign-up form highlights fields (deferred by Baba, Dec 20)
 - [ ] **Last-admin protection test** — no mutation changes member role/status until Step 5; write the "can't remove last admin" test then.
 
 **Step 10**
 - [ ] Add `src/app/robots.ts` — `[orgSlug]` currently catches `/robots.txt` and `/sitemap.xml`
 
 **Step 3** (with the error/wrapper work)
-- [ ] Add optional `field` to `AppErrorData` (`{ code, message, field?: "name" | "slug" }`); the create-org form currently routes server errors to fields by matching message text
+- [x] Add optional `field` to `AppErrorData` (`{ code, message, field?: "name" | "slug" }`); the create-org form currently routes server errors to fields by matching message text
 
 **Needs Baba**
 - [x] Product name for the browser tab → "Home" for now
@@ -763,6 +777,7 @@ Findings from reviews, parked under the step that fixes them.
 
 Newest first. One or two lines per session.
 
+- **Dec 20, 2026** — Committed Step 4 backend (`5a1e699`). Reopened Step 3; frontend-god built Settings → Homes, home switcher, `/onboarding/home`, `[orgSlug]/error.tsx`, sub-page titles, Dash first-home action. backend-demon added `primaryHomeId`/`memberId` to `resolveSlug` + shared `lib/homeRules.ts`. senior-architect: APPROVE WITH CHANGES; all must-fix + nice-to-haves applied (focus handling, mid-save close guard, 375px dialog/select, server errors carry `field`, per-member switcher key). tsc/lint/build/146 tests green. Uncommitted.
 - **Dec 20, 2026** — Project audit: tsc/lint/build/131 tests green. Rewrote `README.md` (was create-next-app boilerplate). Found Step 3 UI never built (Settings → Homes, home switcher, `/onboarding/home`), which Step 4's approval redirect depends on. Waiting on Baba's call.
 - **Dec 13, 2026** — senior-architect reviewed Step 4 backend (approve with changes). Baba chose separate `platformAuditLog` + reinstate. backend-demon applied all fixes: `resubmit`, `reinstateOrg`, `viewer`, richer `resolveSlug`/`listOrgs`, platform audit. 131/131 tests.
 - **Dec 12, 2026** — Synced PLAN.md with the working tree: Step 4 backend found built (uncommitted, 98/98 tests green); UI, resubmit and review still to do. Fixed progress table (added Steps 7 and 12), reordered §14/§15.
