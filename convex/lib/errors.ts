@@ -24,7 +24,9 @@ export type AppErrorField =
   | "timezone"
   | "address"
   | "note"
-  | "email";
+  | "email"
+  | "firstName"
+  | "primaryHomeId";
 
 export type AppErrorData = {
   code: AppErrorCode;

@@ -37,9 +37,15 @@ export function safeRedirect(value: unknown, origin: string): string {
   return path;
 }
 
+// The /auth search param that picks the first form; see signInUrl.
+export const AUTH_VIEW_PARAM = "view";
+
 // The sign-in URL that returns to `path` afterwards. "/" needs no param.
-export function signInUrl(path: string): string {
-  return path === DEFAULT_REDIRECT
-    ? AUTH_PATH
-    : `${AUTH_PATH}?redirectTo=${encodeURIComponent(path)}`;
+// `signUp` opens the create-account form instead of sign-in (?view=signUp).
+export function signInUrl(path: string, options?: { signUp?: boolean }): string {
+  const params = [
+    ...(options?.signUp ? [`${AUTH_VIEW_PARAM}=signUp`] : []),
+    ...(path === DEFAULT_REDIRECT ? [] : [`redirectTo=${encodeURIComponent(path)}`]),
+  ];
+  return params.length === 0 ? AUTH_PATH : `${AUTH_PATH}?${params.join("&")}`;
 }

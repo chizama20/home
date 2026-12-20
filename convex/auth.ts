@@ -172,18 +172,28 @@ const hardenedPassword = ConvexCredentials<DataModel>({
   },
 });
 
-// Exported for auth.test.ts.
+// Exported for auth.test.ts. Refuses a Google account whose email Google
+// hasn't verified: it must never sign in, create a user, or link to one
+// (an invite or a password account with that email). Convex Auth's OAuth
+// callback catches the throw, logs it and redirects back without a session
+// (dist/server/implementation/index.js:225-227), so the person sees only
+// that they're still signed out; the message is for the logs.
 export function googleProfileToUser(googleProfile: GoogleProfile) {
+  if (googleProfile.email_verified !== true) {
+    throw appError(
+      "FORBIDDEN",
+      "Google hasn't verified this account's email. Sign in with email and password instead.",
+    );
+  }
   return {
     id: googleProfile.sub,
     name: googleProfile.name,
     firstName: googleProfile.given_name,
     lastName: googleProfile.family_name,
     email: normalizeEmail(googleProfile.email),
-    // Without this, Convex Auth treats every OAuth email as verified
-    // (users.ts:74-77). An unverified Google email must never verify or
-    // link a user.
-    emailVerified: googleProfile.email_verified === true,
+    // Checked above. Stated explicitly because Convex Auth treats an OAuth
+    // email as verified only when this isn't false (users.ts:74-77).
+    emailVerified: true,
     image: googleProfile.picture,
   };
 }

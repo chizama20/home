@@ -1,4 +1,4 @@
-import { HOUR, RateLimiter } from "@convex-dev/rate-limiter";
+import { DAY, HOUR, MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { components } from "../_generated/api";
 
 // Every named rate limit in the app (convex/_generated/ai/guidelines.md:80:
@@ -17,4 +17,17 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   // All code emails together (no key): caps what many addresses can cost in
   // Resend quota and sender reputation.
   authEmailGlobal: { kind: "token bucket", rate: 100, period: HOUR, capacity: 100 },
+  // Invite emails per org (invites.create and invites.resend), keyed by
+  // orgId: caps what one org can cost in Resend quota and reputation.
+  inviteSend: { kind: "token bucket", rate: 30, period: HOUR, capacity: 30 },
+  // Sends of one invite, keyed by inviteId: at most one a minute (create
+  // spends it too, so create + an immediate resend is refused)...
+  inviteResendCooldown: { kind: "token bucket", rate: 1, period: MINUTE, capacity: 1 },
+  // ...and ten a day.
+  inviteResendDaily: { kind: "token bucket", rate: 10, period: DAY, capacity: 10 },
+  // Accepts per user, keyed by userId. Defence in depth only: a rejected
+  // accept throws, which rolls its token back (the limiter is transactional),
+  // so only successful accepts count. Guessing a 256-bit token isn't
+  // feasible, so failed attempts don't need counting.
+  inviteAccept: { kind: "token bucket", rate: 10, period: HOUR, capacity: 10 },
 });

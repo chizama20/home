@@ -58,11 +58,18 @@ const eslintConfig = defineConfig([
       ],
     },
   },
-  // Allow-list: the access layer itself, plus pre-org and auth entry points.
+  // Allow-list: the access layer itself, plus pre-org, auth and invite-link
+  // entry points (convex/inviteLinks.ts: preview is public and accept runs
+  // before the caller is a member; convex/invites.ts stays wrapper-only).
   // convex/orgs.ts and convex/platform.ts use a per-line eslint-disable with
   // its reason instead, so the rest of each file stays restricted.
   {
-    files: ["convex/lib/access.ts", "convex/users.ts", "convex/auth.ts"],
+    files: [
+      "convex/lib/access.ts",
+      "convex/users.ts",
+      "convex/auth.ts",
+      "convex/inviteLinks.ts",
+    ],
     rules: {
       "no-restricted-imports": "off",
     },

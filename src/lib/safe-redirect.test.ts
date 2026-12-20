@@ -116,6 +116,13 @@ describe("signInUrl", () => {
     );
   });
 
+  test("opens the create-account form on request", () => {
+    expect(signInUrl("/", { signUp: true })).toBe("/auth?view=signUp");
+    const url = new URL(signInUrl("/invite/abc", { signUp: true }), ORIGIN);
+    expect(url.searchParams.get("view")).toBe("signUp");
+    expect(url.searchParams.get("redirectTo")).toBe("/invite/abc");
+  });
+
   test("round-trips through URLSearchParams and safeRedirect", () => {
     const path = "/invite/abc?x=1";
     const url = new URL(signInUrl(path), ORIGIN);

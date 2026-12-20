@@ -2,6 +2,7 @@ import { defineSchema, defineTable } from "convex/server";
 import { authTables } from "@convex-dev/auth/server"
 import { v } from "convex/values";
 import {
+    inviteStatusValidator,
     memberRoleValidator,
     memberStatusValidator,
     orgReviewStateValidator,
@@ -66,7 +67,9 @@ const schema = defineSchema({
     })
         .index("by_userId_and_status", ["userId", "status"])
         .index("by_orgId", ["orgId"])
-        .index("by_orgId_and_userId", ["orgId", "userId"]),
+        .index("by_orgId_and_userId", ["orgId", "userId"])
+        // Counts an org's active admins (last-admin protection, Step 5.2).
+        .index("by_orgId_and_role_and_status", ["orgId", "role", "status"]),
 
     // A physical location in an org. Soft-deleted via archivedAt (UTC ms).
     // timezone is an IANA zone, validated in homes.create / homes.update.
@@ -80,6 +83,43 @@ const schema = defineSchema({
         .index("by_orgId", ["orgId"])
         // eq("archivedAt", undefined) selects active homes.
         .index("by_orgId_and_archivedAt", ["orgId", "archivedAt"]),
+
+    // An admin's offer for one email address to join an org (Step 5.1).
+    // Addressed to an email, not a user: accepted by a signed-in user whose
+    // verified email equals `email`. "Expired" is never stored: a pending
+    // invite past expiresAt is expired, decided by inviteLinks.accept (queries
+    // can't read the clock). At most one pending invite per (orgId, email),
+    // enforced in invites.create. The raw token is never stored, logged or
+    // returned; only its hex SHA-256 is kept (lib/inviteToken.ts).
+    invites: defineTable({
+        orgId: v.id("orgs"),
+        // Normalized (lib/emailAddress.ts).
+        email: v.string(),
+        role: memberRoleValidator,
+        // Required for staff invites, optional for admin invites. Cleared at
+        // accept if the home has been archived since.
+        primaryHomeId: v.optional(v.id("homes")),
+        // For the email greeting only.
+        firstName: v.optional(v.string()),
+        status: inviteStatusValidator,
+        tokenHash: v.string(),
+        // UTC ms; last send + 7 days.
+        expiresAt: v.number(),
+        // Members are never deleted, so this stays valid after the inviting
+        // admin is deactivated (the invite belongs to the org).
+        invitedBy: v.id("members"),
+        lastSentAt: v.number(),
+        // Part of the email idempotency key: invite:<id>:<sendCount>.
+        sendCount: v.number(),
+        acceptedAt: v.optional(v.number()),
+        acceptedBy: v.optional(v.id("members")),
+        revokedAt: v.optional(v.number()),
+        revokedBy: v.optional(v.id("members")),
+    })
+        .index("by_orgId", ["orgId"])
+        .index("by_tokenHash", ["tokenHash"])
+        .index("by_orgId_and_status", ["orgId", "status"])
+        .index("by_orgId_and_email_and_status", ["orgId", "email", "status"]),
 
     // Append-only record of org-data changes. Written only via lib/audit.ts;
     // no code path updates or deletes rows.

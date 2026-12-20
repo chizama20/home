@@ -460,10 +460,26 @@ describe("Google profile", () => {
     sub: "google-sub-pat",
   };
 
-  test("normalizes the email and passes email_verified through", () => {
-    expect(googleProfileToUser(base)).toMatchObject({ email: "pat@example.com", emailVerified: true });
-    expect(googleProfileToUser({ ...base, email_verified: false }).emailVerified).toBe(false);
+  test("a verified profile normalizes the email and is marked verified", () => {
+    expect(googleProfileToUser(base)).toMatchObject({
+      id: "google-sub-pat",
+      email: "pat@example.com",
+      emailVerified: true,
+    });
   });
+
+  // The OAuth callback calls profile() before it stores anything
+  // (dist/server/implementation/index.js:206-215), so a throw here means no
+  // user, account or session is created.
+  test.each([false, undefined, "true"])(
+    "an unverified profile (email_verified: %j) is refused with FORBIDDEN",
+    (emailVerified) => {
+      const profile = { ...base, email_verified: emailVerified } as unknown as GoogleProfile;
+      expect(() => googleProfileToUser(profile)).toThrow(
+        expect.objectContaining({ data: expect.objectContaining({ code: "FORBIDDEN" }) }),
+      );
+    },
+  );
 
   async function googleSignIn(t: Test, profile: GoogleProfile, signature: string) {
     await t.run(async (ctx) => ctx.db.insert("authVerifiers", { signature }));
@@ -486,14 +502,6 @@ describe("Google profile", () => {
     await password(t, { flow: "email-verification", email: "pat@example.com", code: "77778888" });
     return (await passwordAccount(t, "pat@example.com"))!.userId;
   }
-
-  test("an unverified Google email neither links to nor verifies a user", async () => {
-    const t = newTestWithComponents();
-    const passwordUserId = await verifiedPasswordUser(t);
-    const googleUserId = await googleSignIn(t, { ...base, email_verified: false }, "sig-1");
-    expect(googleUserId).not.toBe(passwordUserId);
-    expect((await getUser(t, googleUserId))?.emailVerificationTime).toBeUndefined();
-  });
 
   test("a verified Google email links to the verified user with the same email, any case", async () => {
     const t = newTestWithComponents();

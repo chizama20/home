@@ -1,6 +1,8 @@
 import { useMemo } from "react";
 import { useAuthActions } from "@convex-dev/auth/react";
 
+import { signInUrl } from "@/lib/safe-redirect";
+
 // Set for the rest of the page's life once sign-out starts (it ends in a
 // full page load). CurrentOrgProvider checks it so its "session ended"
 // redirect doesn't race the sign-out and carry this page into the next
@@ -40,10 +42,14 @@ export const useAuthFlows = () => {
       google: (redirectTo: string) => signIn("google", { redirectTo }),
       // A full page load, not router.replace, so every cached query is
       // cleared. It goes to /auth even if signOut() fails; the proxy sends a
-      // still-valid session back into the app.
-      signOut: () => {
+      // still-valid session back into the app. `returnTo` comes back after
+      // the next sign-in (the invite page's "Switch account"); leave it out
+      // everywhere else, so one person's page never carries into the next
+      // person's sign-in on a shared device.
+      signOut: (returnTo?: string) => {
         signingOut = true;
-        void signOut().finally(() => window.location.replace("/auth"));
+        const next = returnTo === undefined ? "/auth" : signInUrl(returnTo);
+        void signOut().finally(() => window.location.replace(next));
       },
     };
   }, [signIn, signOut]);

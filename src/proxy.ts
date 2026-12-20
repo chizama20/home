@@ -7,13 +7,17 @@ import {
 import { safeRedirect, signInUrl } from "@/lib/safe-redirect";
 
 const isPublicPage = createRouteMatcher(["/auth"])
+// Invite links open signed out too (the page offers sign-in and sign-up).
+// Kept apart from isPublicPage, which also sends signed-in people away:
+// they must stay here to accept.
+const isInvitePage = createRouteMatcher(["/invite/:token"])
 
 export default convexAuthNextjsMiddleware(async (request, { convexAuth }) => {
     const isAuthenticated = await convexAuth.isAuthenticated();
     const { pathname, search, origin, searchParams } = request.nextUrl;
 
     // Signed out: sign in, then come back to the page that was asked for.
-    if (!isPublicPage(request) && !isAuthenticated) {
+    if (!isPublicPage(request) && !isInvitePage(request) && !isAuthenticated) {
         return nextjsMiddlewareRedirect(request, signInUrl(`${pathname}${search}`))
     }
 

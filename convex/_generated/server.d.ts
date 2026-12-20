@@ -34,6 +34,7 @@ type Env = {
   readonly EMAIL_FROM: string | undefined;
   readonly RESEND_API_KEY: string | undefined;
   readonly RESEND_TEST_MODE: "true" | "false" | undefined;
+  readonly SITE_URL: string | undefined;
 };
 
 /**

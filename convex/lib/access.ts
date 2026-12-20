@@ -6,7 +6,7 @@ import {
 import { v } from "convex/values";
 import type { Doc, Id, TableNames } from "../_generated/dataModel";
 import { mutation, query, type QueryCtx } from "../_generated/server";
-import { appError } from "./errors";
+import { appError, type AppErrorField } from "./errors";
 
 // The single place for permission checks (PLAN.md §5 rule 2).
 // MutationCtx extends QueryCtx, so every helper here works in both.
@@ -162,16 +162,18 @@ type OrgOwnedTable = {
 
 // Fetches a doc by ID and proves it belongs to ctx.orgId. Missing and
 // other-org docs both throw NOT_FOUND so IDs can't be probed (ADR 0001).
+// Pass `field` when the ID came from a form input, so the error points at it.
 export async function getOwned<T extends OrgOwnedTable>(
   ctx: QueryCtx & { orgId: Id<"orgs"> },
   table: T,
   id: Id<T>,
+  field?: AppErrorField,
 ): Promise<Doc<T>> {
   const doc = await ctx.db.get(table, id);
   // OrgOwnedTable guarantees orgId; TS can't narrow Doc<T> for a generic T.
   const owner = (doc as unknown as { orgId: Id<"orgs"> } | null)?.orgId;
   if (doc === null || owner !== ctx.orgId) {
-    throw appError("NOT_FOUND", "Not found");
+    throw appError("NOT_FOUND", "Not found", field);
   }
   return doc;
 }

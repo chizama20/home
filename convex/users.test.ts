@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { internal } from "./_generated/api";
-import { newTest, type Test } from "./test.helpers";
+import { api, internal } from "./_generated/api";
+import { newTest, signIn, type Test } from "./test.helpers";
 
 async function snapshot(t: Test) {
   return await t.run(async (ctx) => ({
@@ -57,4 +57,18 @@ test("auditDuplicateEmails groups case-only duplicates, reports non-normalized r
   expect(JSON.stringify(result)).not.toContain("hash-must-not-leak");
 
   expect(await snapshot(t)).toEqual(before);
+});
+
+test("current reports whether the email is verified, and null when signed out", async () => {
+  const t = newTest();
+  expect(await t.query(api.users.current, {})).toBeNull();
+  const ann = await signIn(t, "Ann");
+  expect(await ann.client.query(api.users.current, {})).toMatchObject({
+    email: "ann@example.com",
+    emailVerified: false,
+  });
+  await t.run(async (ctx) =>
+    ctx.db.patch("users", ann.userId, { emailVerificationTime: Date.now() }),
+  );
+  expect((await ann.client.query(api.users.current, {}))?.emailVerified).toBe(true);
 });

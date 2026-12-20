@@ -123,7 +123,7 @@ export const UserButton = ({ variant = "header", settingsHref }: UserButtonProps
                         Settings
                     </DropdownMenuItem>
                 )}
-                <DropdownMenuItem onClick={signOut}>
+                <DropdownMenuItem onClick={() => signOut()}>
                     <LogOutIcon aria-hidden="true" />
                     Sign out
                 </DropdownMenuItem>

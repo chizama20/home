@@ -16,6 +16,8 @@ export const current = query({
       lastName: v.union(v.string(), v.null()),
       email: v.union(v.string(), v.null()),
       image: v.union(v.string(), v.null()),
+      // The invite page needs it: only a verified email can accept.
+      emailVerified: v.boolean(),
     })
   ),
   handler: async (ctx) => {
@@ -35,6 +37,7 @@ export const current = query({
       lastName: user.lastName ?? null,
       email: user.email ?? null,
       image: user.image ?? null,
+      emailVerified: user.emailVerificationTime !== undefined,
     };
   },
 });

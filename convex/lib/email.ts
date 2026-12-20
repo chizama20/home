@@ -4,8 +4,10 @@
 import { Resend } from "@convex-dev/resend";
 import { AUTH_CODE_LENGTH, AUTH_CODE_TTL_MINUTES } from "../authCodes";
 import { components } from "../_generated/api";
-import { env, type ActionCtx } from "../_generated/server";
+import type { Id } from "../_generated/dataModel";
+import { env, type ActionCtx, type MutationCtx } from "../_generated/server";
 import { normalizeEmail } from "./emailAddress";
+import { INVITE_TTL_DAYS } from "./inviteRules";
 import { rateLimitedError } from "./errors";
 import { rateLimiter } from "./rateLimits";
 
@@ -107,7 +109,7 @@ export function deploymentNameFromCloudUrl(
   return match === null ? null : match[1];
 }
 
-// Dev-only logging of auth codes (and invite links from Step 5.1) to the
+// Dev-only logging of auth codes and invite links to the
 // Convex logs, so a second account can be tested before a sending domain
 // exists. On only when all three hold:
 // 1. DEV_LOG_AUTH_LINKS is set to this deployment's own name. Env vars are
@@ -174,27 +176,124 @@ export async function sendAuthCodeEmail(
     (await allowSend(ctx, purpose, "authEmailGlobal", undefined, GLOBAL_LIMIT_MESSAGE));
   if (!allowed) return;
 
-  const devLogging = devEmailLoggingEnabled({
-    flag: env.DEV_LOG_AUTH_LINKS,
-    cloudUrl: env.CONVEX_CLOUD_URL,
-    testMode,
-  });
-  if (devLogging) {
+  const delivery = deliveryFor(to, testMode);
+  if (delivery.devLogging) {
     console.log(`[DEV_LOG_AUTH_LINKS] ${purpose} code for ${to}: ${code}`);
   }
-
-  const apiKey = env.RESEND_API_KEY ?? "";
-  const deliverable = apiKey !== "" && (!testMode || isResendTestAddress(to));
-  if (devLogging && !deliverable) {
+  if (delivery.devLogging && !delivery.deliverable) {
     // The logged code is the only copy; Resend would refuse this send.
     return;
   }
+  await enqueue(ctx, delivery, { to, ...authCodeEmail(purpose, code) });
+}
 
-  const { subject, text } = authCodeEmail(purpose, code);
+type Delivery = {
+  apiKey: string;
+  testMode: boolean;
+  // The dev-only logging gate passed (devEmailLoggingEnabled).
+  devLogging: boolean;
+  // Resend would accept this send: a key is set, and test mode is off or
+  // the recipient is a Resend test address.
+  deliverable: boolean;
+};
+
+function deliveryFor(to: string, testMode: boolean): Delivery {
+  const apiKey = env.RESEND_API_KEY ?? "";
+  return {
+    apiKey,
+    testMode,
+    devLogging: devEmailLoggingEnabled({
+      flag: env.DEV_LOG_AUTH_LINKS,
+      cloudUrl: env.CONVEX_CLOUD_URL,
+      testMode,
+    }),
+    deliverable: apiKey !== "" && (!testMode || isResendTestAddress(to)),
+  };
+}
+
+// Enqueues through the Resend component. From a mutation, the enqueue
+// commits or rolls back with the mutation's own writes.
+async function enqueue(
+  ctx: MutationCtx | ActionCtx,
+  delivery: Delivery,
+  email: { to: string; subject: string; text: string; idempotencyKey?: string },
+): Promise<void> {
+  const { apiKey, testMode } = delivery;
   await new Resend(components.resend, { apiKey, testMode }).sendEmail(ctx, {
     from: env.EMAIL_FROM ?? DEFAULT_FROM,
-    to,
-    subject,
-    text,
+    ...email,
+  });
+}
+
+export type InviteEmail = {
+  inviteId: Id<"invites">;
+  // The invite's sendCount after this send; with inviteId it forms the
+  // idempotency key, so each send (create, every resend) is one email.
+  sendCount: number;
+  // Normalized.
+  to: string;
+  firstName: string | undefined;
+  orgName: string;
+  inviterFirstName: string | null;
+  role: "admin" | "staff";
+  // The raw token. It goes into the link and nowhere else.
+  token: string;
+};
+
+// The invite link. Built from SITE_URL, never from a request Host header
+// (research §3.2, OWASP).
+function inviteLink(token: string): string {
+  const siteUrl = env.SITE_URL;
+  if (siteUrl === undefined || siteUrl === "") {
+    throw new Error("SITE_URL is not set; invite links can't be built");
+  }
+  return `${siteUrl.replace(/\/+$/, "")}/invite/${token}`;
+}
+
+function inviteEmailContent(
+  invite: InviteEmail,
+  link: string,
+): { subject: string; text: string } {
+  const inviter = invite.inviterFirstName ?? "An admin";
+  const role = invite.role === "admin" ? "an admin" : "a staff member";
+  return {
+    subject: `${inviter} invited you to ${invite.orgName} on Home`,
+    text: [
+      invite.firstName === undefined ? "Hi," : `Hi ${invite.firstName},`,
+      "",
+      `${inviter} invited you to join ${invite.orgName} on Home as ${role}.`,
+      "",
+      "Accept the invite:",
+      link,
+      "",
+      `This invite expires in ${INVITE_TTL_DAYS} days. Sign in or create an account with this email address (${invite.to}) to accept it.`,
+      "",
+      "If you weren't expecting this, you can ignore this email.",
+      "",
+      "Home",
+    ].join("\n"),
+  };
+}
+
+// Enqueues an invite email in the calling mutation's transaction. Carries
+// only the org name, the inviter's first name, the role and the link: never
+// resident data (PLAN.md §11, Dec 20). Logs the link only when the dev gate
+// passes, and then skips a send Resend would refuse (same rule as codes).
+export async function sendInviteEmail(
+  ctx: MutationCtx,
+  invite: InviteEmail,
+): Promise<void> {
+  const link = inviteLink(invite.token);
+  const delivery = deliveryFor(invite.to, resendTestMode());
+  if (delivery.devLogging) {
+    console.log(`[DEV_LOG_AUTH_LINKS] invite link for ${invite.to}: ${link}`);
+  }
+  if (delivery.devLogging && !delivery.deliverable) {
+    return;
+  }
+  await enqueue(ctx, delivery, {
+    to: invite.to,
+    ...inviteEmailContent(invite, link),
+    idempotencyKey: `invite:${invite.inviteId}:${invite.sendCount}`,
   });
 }

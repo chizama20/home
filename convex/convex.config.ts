@@ -17,8 +17,13 @@ const app = defineApp({
     // shared test sender, which only works in test mode.
     EMAIL_FROM: v.optional(v.string()),
     // Dev-only: set to this deployment's name (e.g. "unique-bandicoot-232")
-    // to log auth codes to the Convex logs. See devEmailLoggingEnabled.
+    // to log auth codes and invite links to the Convex logs. See
+    // devEmailLoggingEnabled.
     DEV_LOG_AUTH_LINKS: v.optional(v.string()),
+    // The web app's origin, e.g. "http://localhost:3000". Invite links are
+    // `${SITE_URL}/invite/<token>`; Convex Auth reads it for redirects too.
+    // Missing → invite sends throw.
+    SITE_URL: v.optional(v.string()),
   },
 });
 

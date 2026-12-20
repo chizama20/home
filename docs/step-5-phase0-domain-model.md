@@ -133,9 +133,9 @@ Members are never deleted.
 | `invites.create` | `adminMutation` | email, role, primaryHomeId?, firstName? | `Id<"invites">` | Normalizes the email. Active member with that email → `CONFLICT` (field `email`). Pending invite for it in this org → `CONFLICT` "already invited, use Resend". Generates a 32-byte token, stores the hash, enqueues the email in the same transaction, audits. Rate limit `inviteSend` keyed by org. |
 | `invites.resend` | `adminMutation` | inviteId | `null` | `getOwned`. Must be pending (expired is fine). Rotates the token, bumps `sendCount`, enqueues the email, audits. Rate limit `inviteResend` keyed by invite. |
 | `invites.revoke` | `adminMutation` | inviteId | `null` | `getOwned`. Must be pending. Audits. |
-| `invites.preview` | raw `query` (public, no auth needed) | token | `null` or `{ orgName, role, inviterFirstName, maskedEmail, expiresAt, emailMatchesViewer? }` | Hashes the token, looks it up. Unknown, revoked or accepted → `null`, the same for all three. Org not approved → `null`. Shows the full email only to a signed-in viewer whose email matches. |
-| `invites.accept` | raw `mutation` (signed in, no membership yet) | token | `{ slug }` | Order: `requireUser` → user → `emailVerificationTime` set else `EMAIL_UNVERIFIED` → hash and look up → pending and not expired else `NOT_FOUND` → email equal else `FORBIDDEN` → org approved else `ORG_INACTIVE` → look up the member by `by_orgId_and_userId`: active → `CONFLICT` "already a member"; deactivated → reactivate with the invite's role and home; none → insert → mark the invite accepted → audit with the new member as actor. Rate limit `inviteAccept` keyed by user. |
-| `invites.list` | `adminQuery` | — | pending invites (bounded) | Email, role, home, expiresAt, lastSentAt, inviter name. Never `tokenHash`. |
+| `inviteLinks.preview` (moved out of `invites.ts`) | raw `query` (public, no auth needed) | token | `null` or `{ orgName, role, inviterFirstName: string \| null, maskedEmail, email: string \| null, expiresAt }` (`email` is non-null only when the signed-in viewer's email matches) | Hashes the token, looks it up. Unknown, revoked or accepted → `null`, the same for all three. Org not approved → `null`. Shows the full email only to a signed-in viewer whose email matches. |
+| `inviteLinks.accept` (moved out of `invites.ts`) | raw `mutation` (signed in, no membership yet) | token | `{ slug }` | Order: `requireUser` → user → `emailVerificationTime` set else `EMAIL_UNVERIFIED` → hash and look up → pending and not expired else `NOT_FOUND` → email equal else `FORBIDDEN` → org approved else `ORG_INACTIVE` → look up the member by `by_orgId_and_userId`: active → `CONFLICT` "already a member"; deactivated → reactivate with the invite's role and home; none → insert → mark the invite accepted → audit with the new member as actor. Rate limit `inviteAccept` keyed by user. |
+| `invites.list` | `adminQuery` | — | `{ invites, truncated }` (pending invites, cap 500) | Email, role, home, expiresAt, lastSentAt, inviter name. Never `tokenHash`. |
 
 `invites.preview` and `invites.accept` go on the ESLint allow-list for raw builders, with comments, like `orgs.create`.
 
@@ -191,7 +191,7 @@ Members are never deleted.
 They sign in as `old@x.com`, but the invite is for `new@x.com`. Accept → `FORBIDDEN`. The page shows "Signed in as old@x.com. This invite is for n••@x.com. Switch account." The admin can revoke and re-invite the other address.
 
 ### 7.2 Invitee signs up through the invite but types a different email
-Same as 7.1 after sign-up. Prefilling the sign-up email from the invite avoids it. The token holder already has that email, so prefilling reveals nothing new.
+Same as 7.1 after sign-up. No full-email prefill (Baba, Dec 20): the sign-up form shows the masked address as a hint and warns softly when the typed email's first character or domain doesn't match. A wrong address still verifies and lands on the 7.1 "switch account" screen, which is recoverable.
 
 ### 7.3 Two duplicate users share the invite email (password + Google)
 Accept binds to whichever one is signed in, which is fine. After the auth upgrade, verification links new sign-ins. Existing dev duplicates are cleaned up before go-live (research §2.3).

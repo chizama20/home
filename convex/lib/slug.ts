@@ -27,10 +27,14 @@ export function normalizeSlug(raw: string): string {
 }
 
 // Error message for an invalid org name, or null when valid.
-// Expects the name already trimmed.
+// Expects the name already trimmed. Control characters are refused because
+// the name is printed into invite emails, including the subject line.
 export function validateOrgName(name: string): string | null {
   if (name.length < ORG_NAME_MIN || name.length > ORG_NAME_MAX) {
     return `Organization name must be ${ORG_NAME_MIN}-${ORG_NAME_MAX} characters`;
+  }
+  if (/[\u0000-\u001f\u007f]/.test(name)) {
+    return "Organization name can't contain line breaks or control characters";
   }
   return null;
 }

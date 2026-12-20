@@ -7,7 +7,9 @@ interface AuthFieldProps extends Omit<ComponentProps<"input">, "id"> {
   id: string;
   label: string;
   error?: string | null;
-  // Extra text the input is described by (e.g. password requirements).
+  // Extra text the input is described by (e.g. password requirements). Pass
+  // nothing rather than an element that renders nothing: a set hint is
+  // always wired into aria-describedby.
   hint?: ReactNode;
   // Sits at the end of the label row (e.g. "Forgot password?").
   labelAction?: ReactNode;

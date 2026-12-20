@@ -30,6 +30,13 @@ const USER_FACING_CODES: ReadonlySet<AppErrorCode> = new Set([
   "CONFLICT",
 ]);
 
+// Codes that can point at a form input. NOT_FOUND does when an ID came from
+// a picker (e.g. a home that was removed); its message stays the generic one.
+const FIELD_CODES: ReadonlySet<AppErrorCode> = new Set([
+  ...USER_FACING_CODES,
+  "NOT_FOUND",
+]);
+
 // Every AppErrorField, so the check below breaks the build if one is added.
 const ERROR_FIELDS: Record<AppErrorField, true> = {
   name: true,
@@ -38,6 +45,8 @@ const ERROR_FIELDS: Record<AppErrorField, true> = {
   address: true,
   note: true,
   email: true,
+  firstName: true,
+  primaryHomeId: true,
 };
 
 function isErrorCode(value: unknown): value is AppErrorCode {
@@ -87,10 +96,10 @@ export function getErrorCode(err: unknown): AppErrorCode | null {
 }
 
 // The form input a server error is about, or null when it's about the whole
-// form (or isn't an app error). Only user-facing codes carry a field.
+// form (or isn't an app error). Only FIELD_CODES carry a field.
 export function getErrorField(err: unknown): AppErrorField | null {
   const appError = getAppError(err);
-  if (appError === null || !USER_FACING_CODES.has(appError.code)) return null;
+  if (appError === null || !FIELD_CODES.has(appError.code)) return null;
   return appError.field ?? null;
 }
 

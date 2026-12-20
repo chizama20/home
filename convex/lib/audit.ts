@@ -7,7 +7,12 @@ export type AuditAction =
   | "homes.create"
   | "homes.update"
   | "homes.archive"
-  | "members.setPrimaryHome";
+  | "members.setPrimaryHome"
+  | "members.reactivate"
+  | "invites.create"
+  | "invites.resend"
+  | "invites.revoke"
+  | "invites.accept";
 
 // The only writer of auditLog (PLAN.md §6). Rows are append-only: nothing
 // patches, replaces or deletes them. Never pass passwords, tokens or token

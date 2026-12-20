@@ -11,6 +11,13 @@ export const memberStatusValidator = v.union(
   v.literal("deactivated"),
 );
 
+// "Expired" is not a stored status: it is a pending invite past expiresAt.
+export const inviteStatusValidator = v.union(
+  v.literal("pending"),
+  v.literal("accepted"),
+  v.literal("revoked"),
+);
+
 export const orgStatusValidator = v.union(
   v.literal("pending"),
   v.literal("approved"),

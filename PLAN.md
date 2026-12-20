@@ -9,10 +9,10 @@
 
 | | |
 |---|---|
-| **Current step** | **Step 5 — Team and invites** · 5.0 auth hardening committed; 5.1 invites next |
-| **Next action** | Baba click-through of 5.0 auth screens (set `DEV_LOG_AUTH_LINKS`); senior-architect review of the 5.0 UI; then 5.1 invites backend |
+| **Current step** | **Step 5 — Team and invites** · 5.1 invites committed; 5.2 team management next |
+| **Next action** | backend-demon builds 5.2 (member list, role/home/deactivate/reactivate, last-admin) → review → fixes → UI → review → fixes → commit → start 5.3 (Baba pre-approved) |
 | **Branch** | `develop` |
-| **Last commit** | `a364e09` Step 5.0 (UI review fixes in progress — open-redirect fix before 5.1) |
+| **Last commit** | `f1aa375` Step 5.0 fixes (open redirect) |
 | **Blocked on** | nothing |
 | **Last updated** | Dec 20, 2026 |
 
@@ -27,7 +27,7 @@
 | 2 | Sidebar shell | ✅ Done — `bb5949f` |
 | 3 | Homes + audit + full access layer | ✅ Done — `46f1445` (backend), `088273e` (UI) |
 | 4 | Org approval + pending screen | ✅ Done — `5a1e699` (backend), `01ad81f` (UI) |
-| 5 | Team and invites | 🔨 **Current** — Phase 0 ✅ · 5.0 auth hardening ✅ (committed, click-through pending) · 5.1 invites next |
+| 5 | Team and invites | 🔨 **Current** — Phase 0 ✅ · 5.0 ✅ · 5.1 ✅ committed (click-through pending) · 5.2 next · 5.3 after |
 | 6a | Shifts — model and week grid | ⬜ |
 | 6b | Shifts — publish and notify | ⬜ |
 | 6c | Shifts — open shifts and requests | ⬜ |
@@ -519,11 +519,11 @@ Admin and Staff only. Manager comes later.
 |---|---|---|---|
 | `users` | — | name, firstName, lastName, email, image | Convex Auth's |
 | `orgs` | 1 | name, slug, status, createdBy · reviewedBy?, reviewedAt?, reviewNote? (Step 4) | `by_slug` · `by_status` (Step 4) |
-| `members` | 1 | orgId, userId, role, status · primaryHomeId? (Step 3) | `by_userId_and_status`, `by_orgId`, `by_orgId_and_userId` |
+| `members` | 1 | orgId, userId, role, status · primaryHomeId? (Step 3) | `by_userId_and_status`, `by_orgId`, `by_orgId_and_userId` · `by_orgId_and_role_and_status` (Step 5) |
 | `homes` | 3 | orgId, name, address?, timezone, archivedAt? | `by_orgId` |
 | `auditLog` | 3 | orgId, actorId, action, table, docId, before?, after? | `by_orgId` |
 | `platformAdmins` | 4 | userId | `by_userId` |
-| `invites` | 5 | orgId, email, role, homeId?, tokenHash, expiresAt, acceptedAt?, invitedBy | `by_orgId`, `by_tokenHash`, `by_email` |
+| `invites` | 5 | orgId, email (normalized), role, primaryHomeId?, firstName?, status (pending/accepted/revoked; expiry derived), tokenHash, expiresAt, invitedBy, lastSentAt, sendCount, acceptedAt?, acceptedBy?, revokedAt?, revokedBy? | `by_orgId`, `by_tokenHash`, `by_orgId_and_status`, `by_orgId_and_email_and_status` |
 | `shifts` | 6 | orgId, homeId, memberId?, startsAt, endsAt, status, note?, publishedAt? | `by_orgId_and_startsAt`, `by_homeId_and_startsAt`, `by_memberId_and_startsAt` |
 | `shiftRequests` | 6 | orgId, type, shiftId, requesterId, targetMemberId?, status, decidedBy? | `by_orgId_and_status`, `by_shiftId` |
 | `availability` | 7 | orgId, memberId, weekday, startMin, endMin, kind | `by_memberId` |
@@ -636,6 +636,7 @@ convex/  orgs  homes  members  invites  platform  shifts  shiftRequests  availab
 - Pay periods: weekly, biweekly, semimonthly?
 - Platform admins besides Baba?
 - Next app hosting (Vercel?) and whether it needs a BAA
+- **Pending Baba:** accept the risk that Google sign-in from an invite puts `redirectTo=/invite/<token>` in the Convex `/api/auth/signin/google` URL (possibly kept in Convex request logs) and a redirectTo cookie? (A token alone can't join; recommended: accept, no code change)
 - Email sending domain (Resend) — decides `SITE_URL` with hosting; Resend test mode until then
 - Can rejected orgs resubmit forever?
 - Does Michigan LARA require awake overnight staff / minimum ratios? (affects future coverage rules)
@@ -735,6 +736,13 @@ convex/  orgs  homes  members  invites  platform  shifts  shiftRequests  availab
 | Dec 20, 2026 | Accepted: account existence still leaks via sign-up, code resend and timing; the library's 10-wrong-codes lockout (1h targeted denial) can't be fixed in v1 |
 | Dec 20, 2026 | Root tsconfig `target` → ES2020 (type-checking only) |
 | Dec 20, 2026 | 5.0 backend and its screens land in **one** commit (verification breaks the old sign-in/sign-up screens) |
+| Dec 20, 2026 | Invite page never shows the full email to signed-out visitors: masked hint ("use the address this invite was sent to") + soft mismatch warning on sign-up; full email only to a signed-in viewer whose email matches |
+| Dec 20, 2026 | Accepted risk: raw invite link sits in the Resend component's stored body up to ~2h (a token alone can't join — accept needs the matching verified email) |
+| Dec 20, 2026 | Google sign-in refused when Google reports the email unverified (keeps `emailVerificationTime` tied to the current email) |
+| Dec 20, 2026 | Deactivated inviter → emails/preview say "An admin" instead of their name |
+| Dec 20, 2026 | Invite sends stay 30/hour per org (resends included); revisit at launch |
+| Dec 20, 2026 | `getErrorField` also routes `NOT_FOUND` fields (e.g. a home deleted while the invite form was open) |
+| Dec 20, 2026 | Invite link functions (`preview`, `accept`) live in `convex/inviteLinks.ts` so the raw-builder lint exception covers only them |
 | Dec 12, 2026 | Org status machine: pending→approved/rejected · rejected→approved (platform) · rejected→pending (org admin `resubmit`) · approved→suspended · suspended→approved (`reinstate`); everything else `CONFLICT` |
 
 ---
@@ -782,8 +790,9 @@ Findings from reviews, parked under the step that fixes them.
 - [ ] `/onboarding/home` picks the *first* approved admin org — once a user can admin two orgs, pass `?org=<slug>` and validate it against memberships
 - [x] **Deep links lost at sign-in:** proxy sends to `/auth`, sign-in goes to `/`, so `/invite/[token]` would lose the token. Proxy adds `?redirectTo=<path>`; sign-in follows it **only** for relative paths starting with `/` and not `//` (no open redirect).
 - [ ] Sign-up errors: `convex/auth.ts` throws plain-string `ConvexError`s for name/password checks (no `code`/`field`) → move to `appError` with `field` so the sign-up form highlights fields (deferred by Baba, Dec 20)
-- [ ] 5.1: proxy matcher skips any path containing a dot → invite tokens are base64url (no `.`); make `/invite/[token]` a public route (research §5.2.6)
+- [x] 5.1: proxy matcher skips any path containing a dot → invite tokens are base64url (no `.`); make `/invite/[token]` a public route (research §5.2.6)
 - [ ] 5.0 UI nice-to-haves (review, Dec 20): code field `readOnly` + `aria-busy` instead of `disabled` if iOS drops the keyboard (check on a phone); "Send a new code" / "Use a different email" tap areas overlap ~8px; "Use a different email" after sign-up loses typed names; reset card hint "Signed up with Google? Use Continue with Google"; site-wide `Referrer-Policy` header; `useSessionEndedRedirect` hook for `/`, `/onboarding/*`, `/admin/orgs`; `AuthCard` title `text-2xl` vs ~20px
+- [ ] 5.2: the invite form infers "already invited" from the pending list; once Reactivate exists, a reactivated member can still have a pending invite → either `members.reactivate` revokes pending invites for that email, or the server returns distinct machine-readable reasons for the two `CONFLICT`s
 - [ ] **Last-admin protection test** — no mutation changes member role/status until Step 5; write the "can't remove last admin" test then.
 
 **Step 10**
@@ -821,6 +830,7 @@ Findings from reviews, parked under the step that fixes them.
 
 Newest first. One or two lines per session.
 
+- **Dec 20, 2026** — 5.1 invites: backend (invites table, `invites.*`, `inviteLinks.preview`/`accept`, rate limits, audit) reviewed twice + fixed; UI (Team invites, `/invite/[token]`, sign-up mask hint) reviewed — APPROVE WITH CHANGES, all fixes applied (live-list Resend, "Go to Dash", `pickInviteView` + tests, shared token pattern). Google sign-in refused for unverified emails. 355 tests. Committed.
 - **Dec 20, 2026** — 5.0 auth hardening built: `@convex-dev/auth` 0.0.100 (bug A/B regression tests), OTP verify + reset (8 digits, 15 min), lowercase emails, Google `email_verified`, Resend component + rate limiter (`authCodeRequest` 5/h, `authEmail` 10/h, global 100/h), hourly email cleanup, `RATE_LIMITED`, dev-only code logging; UI: code step, forgot password, `redirectTo` + `safeRedirect`, session-ended redirect. senior-architect APPROVE WITH CHANGES on backend, all fixes applied. 237 tests. UI not yet reviewed or clicked through.
 - **Dec 20, 2026** — Step 5 grilling done: Baba settled model Q1–Q6 and grilling Q1–Q9 (dev-only link logging, access-ended screen, staff primary home required, Active/Deactivated tabs, 500 cap, invites outlive their sender, invite = the invited email's account, Staff/Admin on invite, joining by invite always allowed). Logged in §11.
 - **Dec 20, 2026** — Step 5 domain model written (`docs/step-5-phase0-domain-model.md`): invites table + state machine, member transitions, last-admin index, 7 invariants, 13 edge cases; glossary gains Invite, Invite Status, Verified Email, Deactivated Member, Last Admin, Platform Admin, Org Status ("pending" must be qualified).

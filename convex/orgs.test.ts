@@ -50,15 +50,19 @@ describe("orgs.create", () => {
     );
   });
 
-  test("an invalid name is VALIDATION on field name", async () => {
-    const t = newTest();
-    const user = await signIn(t, "Founder");
-    await expectError(
-      user.client.mutation(api.orgs.create, { name: " x ", slug: "valid-slug" }),
-      "VALIDATION",
-      "name",
-    );
-  });
+  // Too short, or a control character (the name goes into invite emails).
+  test.each([" x ", "Org\nName", "Org\rBcc: x", "Org\u0000A", "Org\u007fA"])(
+    "invalid name %j is VALIDATION on field name",
+    async (name) => {
+      const t = newTest();
+      const user = await signIn(t, "Founder");
+      await expectError(
+        user.client.mutation(api.orgs.create, { name, slug: "valid-slug" }),
+        "VALIDATION",
+        "name",
+      );
+    },
+  );
 
   test.each(["ab", "Bad_Slug!", "-lead", "double--hyphen", "onboarding"])(
     "invalid or reserved slug %j is VALIDATION on field slug",
@@ -478,11 +482,11 @@ describe("orgs.resubmit", () => {
     });
   });
 
-  test("an invalid name is VALIDATION and changes nothing", async () => {
+  test.each([" x ", "Precious\tAFC"])("invalid name %j is VALIDATION and changes nothing", async (name) => {
     const t = newTest();
     const { orgId, admin } = await rejectedOrg(t);
     await expectError(
-      admin.client.mutation(api.orgs.resubmit, { orgId, name: " x " }),
+      admin.client.mutation(api.orgs.resubmit, { orgId, name }),
       "VALIDATION",
       "name",
     );

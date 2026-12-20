@@ -19,3 +19,12 @@ export function isValidEmail(email: string): boolean {
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
   );
 }
+
+// "n••@example.com" for "nina@example.com": the first character of the local
+// part and the whole domain. Shown on the invite page to whoever holds the
+// link, so the full address is never revealed to a different account.
+export function maskEmail(email: string): string {
+  const at = email.lastIndexOf("@");
+  if (at <= 0) return "••";
+  return `${email[0]}••${email.slice(at)}`;
+}

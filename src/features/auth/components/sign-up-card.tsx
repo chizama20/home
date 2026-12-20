@@ -3,6 +3,7 @@ import { useState } from "react";
 import { FormAlert } from "@/components/form-alert";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { useInvitePreview } from "@/features/invites/api/use-invite-preview";
 import { meetsPasswordRequirements } from "../../../../convex/passwordRequirements";
 import { useAuthFlows } from "../api/use-auth-flows";
 import { getAuthError } from "../lib/auth-error";
@@ -11,9 +12,15 @@ import { AuthCard } from "./auth-card";
 import { AuthField } from "./auth-field";
 import { AuthLinkButton } from "./auth-link-button";
 import { GoogleButton } from "./google-button";
+import { InviteEmailHint } from "./invite-email-hint";
 import { PasswordChecklist } from "./password-checklist";
 
 type FormError = { message: string; maybeExistingAccount: boolean };
+
+interface SignUpCardProps extends AuthStepProps {
+  // Set when sign-up will continue to an invite (?redirectTo=/invite/...).
+  inviteToken: string | null;
+}
 
 export const SignUpCard = ({
   email: initialEmail,
@@ -21,8 +28,12 @@ export const SignUpCard = ({
   destination,
   onSignedIn,
   onViewChange,
-}: AuthStepProps) => {
+  inviteToken,
+}: SignUpCardProps) => {
   const flows = useAuthFlows();
+  // Live invites only; an unknown or dead link gets no hint (and the email
+  // field isn't described by an empty one).
+  const { data: invitePreview } = useInvitePreview(inviteToken);
 
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -30,6 +41,7 @@ export const SignUpCard = ({
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [emailError, setEmailError] = useState<string | null>(null);
+  const [emailBlurred, setEmailBlurred] = useState(false);
   const [formError, setFormError] = useState<FormError | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -145,7 +157,17 @@ export const SignUpCard = ({
             setEmail(e.target.value);
             setEmailError(null);
           }}
+          onBlur={() => setEmailBlurred(true)}
           error={emailError}
+          hint={
+            invitePreview && (
+              <InviteEmailHint
+                maskedEmail={invitePreview.maskedEmail}
+                email={email}
+                checkMatch={emailBlurred}
+              />
+            )
+          }
           disabled={pending}
           autoComplete="email"
           autoCapitalize="none"
