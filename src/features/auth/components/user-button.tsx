@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import { ChevronsUpDownIcon, LogOutIcon, SettingsIcon, ShieldCheckIcon } from "lucide-react";
-import { useAuthActions } from "@convex-dev/auth/react";
 
 import { cn } from "@/lib/utils";
 import { THEME_OPTIONS } from "@/lib/theme";
@@ -21,6 +20,7 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { usePlatformViewer } from "@/features/platform/api/use-platform-viewer";
+import { useAuthFlows } from "../api/use-auth-flows";
 import { useCurrentUser } from "../api/use-current-user";
 
 interface UserButtonProps {
@@ -31,7 +31,7 @@ interface UserButtonProps {
 }
 
 export const UserButton = ({ variant = "header", settingsHref }: UserButtonProps) => {
-    const { signOut } = useAuthActions();
+    const { signOut } = useAuthFlows();
     const { theme, setTheme } = useTheme();
     const { data: user, isLoading } = useCurrentUser();
     // Platform admins get a way into /admin/orgs; no one else sees the item.
@@ -50,14 +50,6 @@ export const UserButton = ({ variant = "header", settingsHref }: UserButtonProps
     const avatarLetter = (user.firstName || name || user.email || "?")
         .charAt(0)
         .toUpperCase();
-
-    // A full page load, not router.replace: it clears every cached query
-    // (shared house devices), and it wins over CurrentOrgProvider's
-    // "session ended" redirect, which would carry this page into the next
-    // person's sign-in as ?redirectTo=.
-    const onSignOut = () => {
-        signOut().then(() => window.location.replace("/auth"));
-    };
 
     return (
         <DropdownMenu>
@@ -131,7 +123,7 @@ export const UserButton = ({ variant = "header", settingsHref }: UserButtonProps
                         Settings
                     </DropdownMenuItem>
                 )}
-                <DropdownMenuItem onClick={onSignOut}>
+                <DropdownMenuItem onClick={signOut}>
                     <LogOutIcon aria-hidden="true" />
                     Sign out
                 </DropdownMenuItem>

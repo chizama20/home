@@ -12,7 +12,7 @@
 | **Current step** | **Step 5 — Team and invites** · 5.0 auth hardening committed; 5.1 invites next |
 | **Next action** | Baba click-through of 5.0 auth screens (set `DEV_LOG_AUTH_LINKS`); senior-architect review of the 5.0 UI; then 5.1 invites backend |
 | **Branch** | `develop` |
-| **Last commit** | `01ad81f` Step 4 UI |
+| **Last commit** | `a364e09` Step 5.0 (UI review fixes in progress — open-redirect fix before 5.1) |
 | **Blocked on** | nothing |
 | **Last updated** | Dec 20, 2026 |
 
@@ -777,14 +777,18 @@ Findings from reviews, parked under the step that fixes them.
 
 **Step 5**
 - [ ] Account linking: password + Google with the same email = two users. Solved by email verification before invites.
-- [ ] **Skeleton hangs if client auth is lost** (refresh token expires/revoked with tab open): in `CurrentOrgProvider`, when `useConvexAuth()` is not loading and not authenticated → `router.replace("/auth")`. Do with the `redirectTo` work below.
+- [x] **Skeleton hangs if client auth is lost** (refresh token expires/revoked with tab open): in `CurrentOrgProvider`, when `useConvexAuth()` is not loading and not authenticated → `router.replace("/auth")`. Do with the `redirectTo` work below.
 - [ ] `team.list` must be an `adminQuery` — `AdminOnly` is UI only, never the guard
 - [ ] `/onboarding/home` picks the *first* approved admin org — once a user can admin two orgs, pass `?org=<slug>` and validate it against memberships
-- [ ] **Deep links lost at sign-in:** proxy sends to `/auth`, sign-in goes to `/`, so `/invite/[token]` would lose the token. Proxy adds `?redirectTo=<path>`; sign-in follows it **only** for relative paths starting with `/` and not `//` (no open redirect).
+- [x] **Deep links lost at sign-in:** proxy sends to `/auth`, sign-in goes to `/`, so `/invite/[token]` would lose the token. Proxy adds `?redirectTo=<path>`; sign-in follows it **only** for relative paths starting with `/` and not `//` (no open redirect).
 - [ ] Sign-up errors: `convex/auth.ts` throws plain-string `ConvexError`s for name/password checks (no `code`/`field`) → move to `appError` with `field` so the sign-up form highlights fields (deferred by Baba, Dec 20)
+- [ ] 5.1: proxy matcher skips any path containing a dot → invite tokens are base64url (no `.`); make `/invite/[token]` a public route (research §5.2.6)
+- [ ] 5.0 UI nice-to-haves (review, Dec 20): code field `readOnly` + `aria-busy` instead of `disabled` if iOS drops the keyboard (check on a phone); "Send a new code" / "Use a different email" tap areas overlap ~8px; "Use a different email" after sign-up loses typed names; reset card hint "Signed up with Google? Use Continue with Google"; site-wide `Referrer-Policy` header; `useSessionEndedRedirect` hook for `/`, `/onboarding/*`, `/admin/orgs`; `AuthCard` title `text-2xl` vs ~20px
 - [ ] **Last-admin protection test** — no mutation changes member role/status until Step 5; write the "can't remove last admin" test then.
 
 **Step 10**
+- [ ] Verify on prod that `/api/auth` errors still carry `Uncaught ConvexError: <json>` (submit a malformed-email sign-up; the field error must appear) — `src/features/auth/lib/auth-error.ts` depends on it
+- [ ] Rule: resident identifiers never go in URLs (a signed-out tab's path can carry into the next person's sign-in as `redirectTo`)
 - [ ] Add `src/app/robots.ts` — `[orgSlug]` currently catches `/robots.txt` and `/sitemap.xml`
 
 **Step 3** (with the error/wrapper work)

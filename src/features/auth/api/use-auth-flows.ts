@@ -1,12 +1,20 @@
 import { useMemo } from "react";
 import { useAuthActions } from "@convex-dev/auth/react";
 
-// Every Convex Auth call the auth screens make, in one place (contract:
-// convex/auth.ts). Each resolves `signingIn`: true when the person is now
-// signed in, false when a code was sent instead. Errors reject; map them
-// with getAuthError (../lib/auth-error.ts).
+// Set for the rest of the page's life once sign-out starts (it ends in a
+// full page load). CurrentOrgProvider checks it so its "session ended"
+// redirect doesn't race the sign-out and carry this page into the next
+// person's sign-in as ?redirectTo= (shared house devices).
+let signingOut = false;
+
+export const isSigningOut = () => signingOut;
+
+// Every Convex Auth call the app makes, in one place (contract:
+// convex/auth.ts). Each sign-in call resolves `signingIn`: true when the
+// person is now signed in, false when a code was sent instead. Errors
+// reject; map them with getAuthError (../lib/auth-error.ts).
 export const useAuthFlows = () => {
-  const { signIn } = useAuthActions();
+  const { signIn, signOut } = useAuthActions();
 
   return useMemo(() => {
     const password = (params: Record<string, string>) =>
@@ -30,6 +38,13 @@ export const useAuthFlows = () => {
       // Leaves the page for Google; Convex Auth re-checks redirectTo against
       // SITE_URL on the way back.
       google: (redirectTo: string) => signIn("google", { redirectTo }),
+      // A full page load, not router.replace, so every cached query is
+      // cleared. It goes to /auth even if signOut() fails; the proxy sends a
+      // still-valid session back into the app.
+      signOut: () => {
+        signingOut = true;
+        void signOut().finally(() => window.location.replace("/auth"));
+      },
     };
-  }, [signIn]);
+  }, [signIn, signOut]);
 };

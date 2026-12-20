@@ -28,7 +28,13 @@ export function safeRedirect(value: unknown, origin: string): string {
   if (url.pathname === AUTH_PATH || url.pathname.startsWith(`${AUTH_PATH}/`)) {
     return DEFAULT_REDIRECT;
   }
-  return `${url.pathname}${url.search}${url.hash}`;
+  // Check the result, not the input: dot segments can collapse to "//host",
+  // e.g. "/.//evil.com" -> "//evil.com", which the router treats as external.
+  const path = `${url.pathname}${url.search}${url.hash}`;
+  if (url.pathname.startsWith("//") || new URL(path, origin).origin !== url.origin) {
+    return DEFAULT_REDIRECT;
+  }
+  return path;
 }
 
 // The sign-in URL that returns to `path` afterwards. "/" needs no param.

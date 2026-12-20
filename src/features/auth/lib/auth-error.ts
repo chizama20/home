@@ -11,7 +11,9 @@ import type { AppErrorField } from "../../../../convex/lib/errors";
 // This turns that back into a ConvexError so src/lib/errors.ts can map it.
 // Anything else (Convex Auth's own plain Errors, which production redacts
 // to "Server Error") is returned unchanged and gets the caller's fallback.
-const CONVEX_ERROR_LINE = /Uncaught ConvexError: (.+)$/m;
+// Anchored to a whole line, so the marker inside other text (say, an email
+// address echoed back in a message) isn't parsed.
+const CONVEX_ERROR_LINE = /^Uncaught ConvexError: (.+)$/m;
 
 export function toConvexError(err: unknown): unknown {
   if (err instanceof ConvexError || !(err instanceof Error)) return err;
@@ -40,6 +42,12 @@ export type AuthErrorContext =
   | "resetRequest"
   | "google";
 
+// fetch() rejects with a TypeError when offline, and a non-JSON response
+// from /api/auth (a 500 page, a captive portal) fails to parse with a
+// SyntaxError. Neither says anything about the email, password or code.
+export const NETWORK_MESSAGE =
+  "We couldn't reach Home. Check your connection and try again.";
+
 const FALLBACKS: Record<AuthErrorContext, string> = {
   signIn: "Wrong email or password.",
   signUp:
@@ -49,7 +57,16 @@ const FALLBACKS: Record<AuthErrorContext, string> = {
   google: "We couldn't sign you in with Google. Try again.",
 };
 
+// What went wrong, for deciding where to show it:
+// - "app": an app error (ConvexError) with its own message, e.g. a rate
+//   limit or a malformed email
+// - "rejected": Convex Auth refused the request (wrong password, bad code,
+//   existing account); details are redacted, so the context's fallback
+// - "network": the request never got a usable answer
+export type AuthErrorKind = "app" | "rejected" | "network";
+
 export interface AuthError {
+  kind: AuthErrorKind;
   message: string;
   // The input the error is about (e.g. a malformed email), or null when it's
   // about the whole form.
@@ -60,11 +77,21 @@ export interface AuthError {
 }
 
 export function getAuthError(err: unknown, context: AuthErrorContext): AuthError {
+  if (err instanceof TypeError || err instanceof SyntaxError) {
+    return {
+      kind: "network",
+      message: NETWORK_MESSAGE,
+      field: null,
+      maybeExistingAccount: false,
+    };
+  }
   const error = toConvexError(err);
+  const kind = error instanceof ConvexError ? "app" : "rejected";
   return {
+    kind,
     message: getErrorMessage(error, FALLBACKS[context]),
     field: getErrorField(error),
     // Convex Auth's "Account ... already exists" is a plain Error.
-    maybeExistingAccount: context === "signUp" && !(error instanceof ConvexError),
+    maybeExistingAccount: context === "signUp" && kind === "rejected",
   };
 }

@@ -3,13 +3,14 @@ import { useEffect, useRef, useState } from "react";
 import { FormAlert } from "@/components/form-alert";
 import { Button } from "@/components/ui/button";
 import { meetsPasswordRequirements } from "../../../../convex/passwordRequirements";
+import { AUTH_CODE_LENGTH, AUTH_CODE_TTL_MINUTES } from "../../../../convex/authCodes";
 import { useAuthFlows } from "../api/use-auth-flows";
 import { CODE_REJECTED_MESSAGE, getAuthError } from "../lib/auth-error";
 import type { AuthStepProps } from "../types";
 import { AuthCard } from "./auth-card";
 import { AuthField } from "./auth-field";
 import { AuthLinkButton } from "./auth-link-button";
-import { CODE_LENGTH, CodeField } from "./code-field";
+import { CodeField } from "./code-field";
 import { PasswordChecklist } from "./password-checklist";
 import { ResendCodeButton } from "./resend-code-button";
 
@@ -149,8 +150,8 @@ const SetPasswordStep = ({ email, onSignedIn, onChangeEmail }: SetPasswordStepPr
     setCodeError(null);
     setFormError(null);
 
-    if (code.length !== CODE_LENGTH) {
-      setCodeError(`Enter the ${CODE_LENGTH}-digit code from the email.`);
+    if (code.length !== AUTH_CODE_LENGTH) {
+      setCodeError(`Enter the ${AUTH_CODE_LENGTH}-digit code from the email.`);
       return;
     }
     if (!meetsPasswordRequirements(password)) {
@@ -175,9 +176,9 @@ const SetPasswordStep = ({ email, onSignedIn, onChangeEmail }: SetPasswordStepPr
       })
       .catch((err: unknown) => {
         const error = getAuthError(err, "code");
-        // Plain Errors are code failures; app errors (rate limits, password
-        // rules) are about the whole form.
-        if (error.message === CODE_REJECTED_MESSAGE) setCodeError(error.message);
+        // A rejected request is the code; app errors (rate limits, password
+        // rules) and network failures are about the whole form.
+        if (error.kind === "rejected") setCodeError(error.message);
         else setFormError(error.message);
         setPending(false);
       });
@@ -209,7 +210,7 @@ const SetPasswordStep = ({ email, onSignedIn, onChangeEmail }: SetPasswordStepPr
         <>
           If an account exists for{" "}
           <span className="font-medium break-all text-foreground">{email}</span>, we sent
-          an {CODE_LENGTH}-digit code. It expires in 15 minutes.
+          an {AUTH_CODE_LENGTH}-digit code. It expires in {AUTH_CODE_TTL_MINUTES} minutes.
         </>
       }
     >

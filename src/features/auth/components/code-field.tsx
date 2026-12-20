@@ -1,11 +1,10 @@
 import type { Ref } from "react";
 
+import { AUTH_CODE_LENGTH } from "../../../../convex/authCodes";
 import { AuthField } from "./auth-field";
 
-export const CODE_LENGTH = 8;
-
 // Keeps only digits, so a pasted "1234 5678" or "Code: 12345678" still works.
-export const toCode = (value: string) => value.replace(/\D/g, "").slice(0, CODE_LENGTH);
+const toCode = (value: string) => value.replace(/\D/g, "").slice(0, AUTH_CODE_LENGTH);
 
 interface CodeFieldProps {
   id: string;
@@ -37,7 +36,7 @@ export const CodeField = ({ onChange, ...props }: CodeFieldProps) => (
     autoCorrect="off"
     spellCheck={false}
     pattern="[0-9]*"
-    maxLength={CODE_LENGTH}
+    maxLength={AUTH_CODE_LENGTH}
     className="font-mono text-lg tracking-widest md:text-lg"
   />
 );

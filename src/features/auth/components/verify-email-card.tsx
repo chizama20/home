@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from "react";
 
 import { FormAlert } from "@/components/form-alert";
 import { Button } from "@/components/ui/button";
+import { AUTH_CODE_LENGTH, AUTH_CODE_TTL_MINUTES } from "../../../../convex/authCodes";
 import { useAuthFlows } from "../api/use-auth-flows";
 import { CODE_REJECTED_MESSAGE, getAuthError } from "../lib/auth-error";
 import type { AuthStepProps } from "../types";
 import { AuthCard } from "./auth-card";
 import { AuthLinkButton } from "./auth-link-button";
-import { CODE_LENGTH, CodeField } from "./code-field";
+import { CodeField } from "./code-field";
 import { ResendCodeButton } from "./resend-code-button";
 
 const DESCRIPTION_ID = "verify-email-description";
@@ -45,8 +46,8 @@ export const VerifyEmailCard = ({
   const submit = (value: string) => {
     setCodeError(null);
     setFormError(null);
-    if (value.length !== CODE_LENGTH) {
-      setCodeError(`Enter the ${CODE_LENGTH}-digit code from the email.`);
+    if (value.length !== AUTH_CODE_LENGTH) {
+      setCodeError(`Enter the ${AUTH_CODE_LENGTH}-digit code from the email.`);
       return;
     }
     setPending(true);
@@ -61,7 +62,11 @@ export const VerifyEmailCard = ({
         setPending(false);
       })
       .catch((err: unknown) => {
-        setCodeError(getAuthError(err, "code").message);
+        const error = getAuthError(err, "code");
+        // Only a rejected request is about the code; rate limits and network
+        // failures aren't, so they don't select the digits for retyping.
+        if (error.kind === "rejected") setCodeError(error.message);
+        else setFormError(error.message);
         setPending(false);
       });
   };
@@ -70,7 +75,7 @@ export const VerifyEmailCard = ({
     setCode(value);
     setCodeError(null);
     // A full code (typed, pasted or autofilled) submits itself.
-    if (value.length === CODE_LENGTH && value !== code && !pending) submit(value);
+    if (value.length === AUTH_CODE_LENGTH && value !== code && !pending) submit(value);
   };
 
   const onResend = () => {
@@ -98,9 +103,9 @@ export const VerifyEmailCard = ({
       description={
         <>
           {from === "signIn" && "Verify your email to finish signing in. "}
-          We sent an {CODE_LENGTH}-digit code to{" "}
+          We sent an {AUTH_CODE_LENGTH}-digit code to{" "}
           <span className="font-medium break-all text-foreground">{email}</span>. It
-          expires in 15 minutes.
+          expires in {AUTH_CODE_TTL_MINUTES} minutes.
         </>
       }
     >

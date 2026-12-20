@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useConvexAuth } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 
+import { isSigningOut } from "@/features/auth/api/use-auth-flows";
 import { signInUrl } from "@/lib/safe-redirect";
 
 import type { api } from "../../../../convex/_generated/api";
@@ -43,9 +44,10 @@ export const CurrentOrgProvider = ({
 
   // The session ended with the tab open (refresh token expired or revoked):
   // queries are skipped and would leave the skeleton up forever. Sign in
-  // again and come back here.
+  // again and come back here. Not on a deliberate sign-out, which goes to
+  // /auth without coming back.
   useEffect(() => {
-    if (authLoading || isAuthenticated) return;
+    if (authLoading || isAuthenticated || isSigningOut()) return;
     const { pathname, search } = window.location;
     router.replace(signInUrl(`${pathname}${search}`));
   }, [authLoading, isAuthenticated, router]);

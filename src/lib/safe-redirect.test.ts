@@ -3,20 +3,47 @@ import { safeRedirect, signInUrl } from "./safe-redirect";
 
 const ORIGIN = "https://app.example.com";
 
+const KEPT: [string, string][] = [
+  ["/", "/"],
+  ["/acme/dash", "/acme/dash"],
+  ["/invite/abc123", "/invite/abc123"],
+  ["/acme/shifts?week=2026-12-14", "/acme/shifts?week=2026-12-14"],
+  ["/acme/settings#homes", "/acme/settings#homes"],
+  ["/invite/a.b-c_d", "/invite/a.b-c_d"],
+  // Dot segments are resolved, staying on this origin.
+  ["/acme/../admin/orgs", "/admin/orgs"],
+  ["/%2F%2Fevil.com", "/%2F%2Fevil.com"],
+  ["/acme/./dash", "/acme/dash"],
+  ["/a/b/../../acme", "/acme"],
+];
+
 describe("safeRedirect", () => {
-  test.each([
-    ["/", "/"],
-    ["/acme/dash", "/acme/dash"],
-    ["/invite/abc123", "/invite/abc123"],
-    ["/acme/shifts?week=2026-12-14", "/acme/shifts?week=2026-12-14"],
-    ["/acme/settings#homes", "/acme/settings#homes"],
-    ["/invite/a.b-c_d", "/invite/a.b-c_d"],
-    // Dot segments are resolved, staying on this origin.
-    ["/acme/../admin/orgs", "/admin/orgs"],
-    ["/%2F%2Fevil.com", "/%2F%2Fevil.com"],
-  ])("keeps local path %s", (value, expected) => {
+  test.each(KEPT)("keeps local path %s", (value, expected) => {
     expect(safeRedirect(value, ORIGIN)).toBe(expected);
   });
+
+  // What the output resolves to is what the router navigates to, so check
+  // that, not just the input.
+  test.each([
+    ...KEPT.map(([value]) => value),
+    // Hostile inputs: whatever comes out must still be local.
+    "/.//evil.com",
+    "/.///evil.com",
+    "/%2e//evil.com",
+    "/.%2F/evil.com",
+    "/%09/evil.com",
+    "/%5Cevil.com",
+    "/\u3000/evil.com",
+    "/x/..//evil.com",
+    "/a/%2e%2e//evil.com/x?y#z",
+  ])(
+    "output for %j stays on this origin",
+    (value) => {
+      const output = safeRedirect(value, ORIGIN);
+      expect(output.startsWith("//")).toBe(false);
+      expect(new URL(output, ORIGIN).origin).toBe(ORIGIN);
+    },
+  );
 
   test.each([
     // Not strings
@@ -50,6 +77,12 @@ describe("safeRedirect", () => {
     ["/\t/evil.com"],
     ["/\n/evil.com"],
     ["/\r\n/evil.com"],
+    // Dot segments that collapse into "//host" once parsed
+    ["/.//evil.com"],
+    ["/x/..//evil.com"],
+    ["/%2e%2e//evil.com"],
+    ["/./\t/evil.com"],
+    ["/a/%2e%2e//evil.com/x?y#z"],
     // Userinfo
     ["//user:pass@evil.com"],
     ["//app.example.com@evil.com"],

@@ -9,6 +9,7 @@
  */
 
 import type * as auth from "../auth.js";
+import type * as authCodes from "../authCodes.js";
 import type * as crons from "../crons.js";
 import type * as homes from "../homes.js";
 import type * as http from "../http.js";
@@ -38,6 +39,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
+  authCodes: typeof authCodes;
   crons: typeof crons;
   homes: typeof homes;
   http: typeof http;

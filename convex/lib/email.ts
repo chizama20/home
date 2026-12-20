@@ -2,6 +2,7 @@
 // code logging. Rule (PLAN.md §11, Dec 20): no resident data / PHI in any
 // email, ever. Resend won't sign a BAA. Templates take only what they print.
 import { Resend } from "@convex-dev/resend";
+import { AUTH_CODE_LENGTH, AUTH_CODE_TTL_MINUTES } from "../authCodes";
 import { components } from "../_generated/api";
 import { env, type ActionCtx } from "../_generated/server";
 import { normalizeEmail } from "./emailAddress";
@@ -12,8 +13,8 @@ import { rateLimiter } from "./rateLimits";
 // sending domain is verified.
 const DEFAULT_FROM = "Home <onboarding@resend.dev>";
 
-export const AUTH_CODE_LENGTH = 8;
-export const AUTH_CODE_TTL_MINUTES = 15;
+// Re-exported for convex/auth.ts and the tests.
+export { AUTH_CODE_LENGTH, AUTH_CODE_TTL_MINUTES };
 
 export type AuthCodePurpose = "verify" | "reset";
 
