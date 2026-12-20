@@ -10,3 +10,23 @@ export const memberStatusValidator = v.union(
   v.literal("active"),
   v.literal("deactivated"),
 );
+
+export const orgStatusValidator = v.union(
+  v.literal("pending"),
+  v.literal("approved"),
+  v.literal("rejected"),
+  v.literal("suspended"),
+);
+
+export const platformAuditActionValidator = v.union(
+  v.literal("platform.approveOrg"),
+  v.literal("platform.rejectOrg"),
+  v.literal("platform.suspendOrg"),
+  v.literal("platform.reinstateOrg"),
+);
+
+// An org's review state before or after a platform action.
+export const orgReviewStateValidator = v.object({
+  status: orgStatusValidator,
+  reviewNote: v.optional(v.string()),
+});

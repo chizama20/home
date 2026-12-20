@@ -14,12 +14,14 @@ import type * as http from "../http.js";
 import type * as lib_access from "../lib/access.js";
 import type * as lib_audit from "../lib/audit.js";
 import type * as lib_errors from "../lib/errors.js";
+import type * as lib_platformAudit from "../lib/platformAudit.js";
 import type * as lib_slug from "../lib/slug.js";
 import type * as lib_timezones from "../lib/timezones.js";
 import type * as lib_validators from "../lib/validators.js";
 import type * as members from "../members.js";
 import type * as orgs from "../orgs.js";
 import type * as passwordRequirements from "../passwordRequirements.js";
+import type * as platform from "../platform.js";
 import type * as users from "../users.js";
 
 import type {
@@ -35,12 +37,14 @@ declare const fullApi: ApiFromModules<{
   "lib/access": typeof lib_access;
   "lib/audit": typeof lib_audit;
   "lib/errors": typeof lib_errors;
+  "lib/platformAudit": typeof lib_platformAudit;
   "lib/slug": typeof lib_slug;
   "lib/timezones": typeof lib_timezones;
   "lib/validators": typeof lib_validators;
   members: typeof members;
   orgs: typeof orgs;
   passwordRequirements: typeof passwordRequirements;
+  platform: typeof platform;
   users: typeof users;
 }>;
 

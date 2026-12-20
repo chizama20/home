@@ -59,7 +59,8 @@ const eslintConfig = defineConfig([
     },
   },
   // Allow-list: the access layer itself, plus pre-org and auth entry points.
-  // convex/orgs.ts uses a per-line eslint-disable with its reason instead.
+  // convex/orgs.ts and convex/platform.ts use a per-line eslint-disable with
+  // its reason instead, so the rest of each file stays restricted.
   {
     files: ["convex/lib/access.ts", "convex/users.ts", "convex/auth.ts"],
     rules: {

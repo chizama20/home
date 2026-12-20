@@ -666,7 +666,7 @@ describe("orgs.create audit log", () => {
     expect(Object.keys(byTable).sort()).toEqual(["members", "orgs"]);
     expect(byTable.orgs).toMatchObject({
       docId: orgId,
-      after: { name: "Precious AFC", slug: "precious-afc", status: "approved" },
+      after: { name: "Precious AFC", slug: "precious-afc", status: "pending" },
     });
     expect(byTable.members).toMatchObject({
       docId: memberId,

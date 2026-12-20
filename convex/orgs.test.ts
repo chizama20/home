@@ -1,0 +1,369 @@
+import { describe, expect, test } from "vitest";
+import { api } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import {
+  addStaff,
+  auditRows,
+  createPendingOrg,
+  expectCode,
+  newTest,
+  signIn,
+  signInPlatformAdmin,
+  type Test,
+} from "./test.helpers";
+
+async function setStatus(
+  t: Test,
+  orgId: Id<"orgs">,
+  status: "pending" | "approved" | "rejected" | "suspended",
+) {
+  await t.run(async (ctx) => {
+    await ctx.db.patch("orgs", orgId, { status });
+  });
+}
+
+describe("orgs.create", () => {
+  test("a new org starts pending and its admin can't use org functions", async () => {
+    const t = newTest();
+    const { orgId, admin } = await createPendingOrg(t, "A");
+    const org = await t.run(async (ctx) => ctx.db.get("orgs", orgId));
+    expect(org!.status).toBe("pending");
+    await expectCode(
+      admin.client.mutation(api.homes.create, {
+        orgId,
+        name: "Maple House",
+        timezone: "America/Detroit",
+      }),
+      "ORG_INACTIVE",
+    );
+  });
+
+  test("a member of a pending org still can't create a second org", async () => {
+    const t = newTest();
+    const { admin } = await createPendingOrg(t, "A");
+    await expectCode(
+      admin.client.mutation(api.orgs.create, { name: "Second", slug: "second" }),
+      "CONFLICT",
+    );
+  });
+});
+
+describe("orgs.resolveSlug", () => {
+  test("pending org returns inactive with status and name, and nothing else", async () => {
+    const t = newTest();
+    const { slug, admin } = await createPendingOrg(t, "A");
+    expect(await admin.client.query(api.orgs.resolveSlug, { slug })).toEqual({
+      kind: "inactive",
+      status: "pending",
+      name: "Org A",
+    });
+  });
+
+  test("rejected org shows the rejection note to its admin only", async () => {
+    const t = newTest();
+    const { orgId, slug, admin } = await createPendingOrg(t, "A");
+    const staff = await addStaff(t, orgId, "StaffA");
+    const platformAdmin = await signInPlatformAdmin(t, "Baba");
+    await platformAdmin.client.mutation(api.platform.rejectOrg, {
+      orgId,
+      note: "Missing license",
+    });
+    expect(await admin.client.query(api.orgs.resolveSlug, { slug })).toEqual({
+      kind: "inactive",
+      status: "rejected",
+      name: "Org A",
+      reviewNote: "Missing license",
+    });
+    expect(await staff.client.query(api.orgs.resolveSlug, { slug })).toEqual({
+      kind: "inactive",
+      status: "rejected",
+      name: "Org A",
+    });
+  });
+
+  test("suspended org never shows the suspension note, to admin or staff", async () => {
+    const t = newTest();
+    const { orgId, slug, admin } = await createPendingOrg(t, "A");
+    const staff = await addStaff(t, orgId, "StaffA");
+    await setStatus(t, orgId, "approved");
+    const platformAdmin = await signInPlatformAdmin(t, "Baba");
+    await platformAdmin.client.mutation(api.platform.suspendOrg, {
+      orgId,
+      note: "Internal: unpaid invoices",
+    });
+    for (const client of [admin.client, staff.client]) {
+      expect(await client.query(api.orgs.resolveSlug, { slug })).toEqual({
+        kind: "inactive",
+        status: "suspended",
+        name: "Org A",
+      });
+    }
+  });
+
+  test("a pending org with a leftover note doesn't show it", async () => {
+    const t = newTest();
+    const { orgId, slug, admin } = await createPendingOrg(t, "A");
+    await t.run(async (ctx) => {
+      await ctx.db.patch("orgs", orgId, { reviewNote: "Old rejection" });
+    });
+    expect(await admin.client.query(api.orgs.resolveSlug, { slug })).toEqual({
+      kind: "inactive",
+      status: "pending",
+      name: "Org A",
+    });
+  });
+
+  test("approved org returns active with orgId, name and role", async () => {
+    const t = newTest();
+    const { orgId, slug, admin } = await createPendingOrg(t, "A");
+    await setStatus(t, orgId, "approved");
+    expect(await admin.client.query(api.orgs.resolveSlug, { slug })).toEqual({
+      kind: "active",
+      orgId,
+      name: "Org A",
+      role: "admin",
+    });
+  });
+
+  test("non-member gets null for a pending org (status not revealed)", async () => {
+    const t = newTest();
+    const { slug } = await createPendingOrg(t, "A");
+    const outsider = await signIn(t, "Outsider");
+    expect(await outsider.client.query(api.orgs.resolveSlug, { slug })).toBeNull();
+  });
+
+  test("non-member gets null for an approved org", async () => {
+    const t = newTest();
+    const { orgId, slug } = await createPendingOrg(t, "A");
+    await setStatus(t, orgId, "approved");
+    const outsider = await signIn(t, "Outsider");
+    expect(await outsider.client.query(api.orgs.resolveSlug, { slug })).toBeNull();
+  });
+
+  test("deactivated member gets null, not the org's status", async () => {
+    const t = newTest();
+    const { slug, admin } = await createPendingOrg(t, "A");
+    await t.run(async (ctx) => {
+      await ctx.db.patch("members", admin.memberId, { status: "deactivated" });
+    });
+    expect(await admin.client.query(api.orgs.resolveSlug, { slug })).toBeNull();
+  });
+
+  test("unknown slug returns null", async () => {
+    const t = newTest();
+    const user = await signIn(t, "Someone");
+    expect(
+      await user.client.query(api.orgs.resolveSlug, { slug: "nope" }),
+    ).toBeNull();
+  });
+
+  test("unauthenticated is UNAUTHENTICATED", async () => {
+    const t = newTest();
+    const { slug } = await createPendingOrg(t, "A");
+    await expectCode(t.query(api.orgs.resolveSlug, { slug }), "UNAUTHENTICATED");
+  });
+});
+
+describe("orgs.myMemberships", () => {
+  test("returns each org's status", async () => {
+    const t = newTest();
+    const { orgId, slug, admin } = await createPendingOrg(t, "A");
+    expect(await admin.client.query(api.orgs.myMemberships, {})).toEqual([
+      { orgId, name: "Org A", slug, role: "admin", status: "pending" },
+    ]);
+    await setStatus(t, orgId, "approved");
+    const [membership] = await admin.client.query(api.orgs.myMemberships, {});
+    expect(membership.status).toBe("approved");
+  });
+
+  // PLAN.md §12 Step 4: resolveSlug must never return null for an org
+  // myMemberships lists, or `/` and `/[orgSlug]` redirect-loop.
+  test.each(["pending", "approved", "rejected", "suspended"] as const)(
+    "resolveSlug is non-null for every listed %s org",
+    async (status) => {
+      const t = newTest();
+      const { orgId, admin } = await createPendingOrg(t, "A");
+      await setStatus(t, orgId, status);
+      const memberships = await admin.client.query(api.orgs.myMemberships, {});
+      expect(memberships).toHaveLength(1);
+      for (const m of memberships) {
+        const resolved = await admin.client.query(api.orgs.resolveSlug, {
+          slug: m.slug,
+        });
+        expect(resolved).not.toBeNull();
+      }
+    },
+  );
+});
+
+describe("orgs.myMemberships excludes deactivated memberships", () => {
+  test.each(["pending", "rejected", "suspended", "approved"] as const)(
+    "a deactivated member of a %s org sees no membership",
+    async (status) => {
+      const t = newTest();
+      const { orgId, admin } = await createPendingOrg(t, "A");
+      await setStatus(t, orgId, status);
+      await t.run(async (ctx) => {
+        await ctx.db.patch("members", admin.memberId, { status: "deactivated" });
+      });
+      expect(await admin.client.query(api.orgs.myMemberships, {})).toEqual([]);
+    },
+  );
+});
+
+describe("orgs.resubmit", () => {
+  async function rejectedOrg(t: Test) {
+    const org = await createPendingOrg(t, "A");
+    const platformAdmin = await signInPlatformAdmin(t, "Baba");
+    await platformAdmin.client.mutation(api.platform.rejectOrg, {
+      orgId: org.orgId,
+      note: "Missing license",
+    });
+    return { ...org, platformAdmin };
+  }
+
+  async function getOrgDoc(t: Test, orgId: Id<"orgs">) {
+    return await t.run(async (ctx) => ctx.db.get("orgs", orgId));
+  }
+
+  test("unauthenticated is UNAUTHENTICATED", async () => {
+    const t = newTest();
+    const { orgId } = await rejectedOrg(t);
+    await expectCode(t.mutation(api.orgs.resubmit, { orgId }), "UNAUTHENTICATED");
+  });
+
+  test("round trip: rejected -> pending (note kept) -> approved", async () => {
+    const t = newTest();
+    const { orgId, slug, admin, platformAdmin } = await rejectedOrg(t);
+
+    await admin.client.mutation(api.orgs.resubmit, { orgId });
+    expect(await getOrgDoc(t, orgId)).toMatchObject({
+      status: "pending",
+      name: "Org A",
+      reviewNote: "Missing license",
+    });
+    expect(await admin.client.query(api.orgs.resolveSlug, { slug })).toEqual({
+      kind: "inactive",
+      status: "pending",
+      name: "Org A",
+    });
+    const [listed] = await platformAdmin.client.query(api.platform.listOrgs, {
+      status: "pending",
+    });
+    expect(listed).toMatchObject({ _id: orgId, reviewNote: "Missing license" });
+
+    await platformAdmin.client.mutation(api.platform.approveOrg, { orgId });
+    expect(await admin.client.query(api.orgs.resolveSlug, { slug })).toEqual({
+      kind: "active",
+      orgId,
+      name: "Org A",
+      role: "admin",
+    });
+  });
+
+  test("writes one orgs.resubmit audit row with before/after status", async () => {
+    const t = newTest();
+    const { orgId, admin } = await rejectedOrg(t);
+    await admin.client.mutation(api.orgs.resubmit, { orgId });
+    const rows = await auditRows(t, orgId, "orgs.resubmit");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      actorId: admin.memberId,
+      table: "orgs",
+      docId: orgId,
+      before: { status: "rejected" },
+      after: { status: "pending" },
+    });
+  });
+
+  test("a new name is trimmed, saved and audited", async () => {
+    const t = newTest();
+    const { orgId, admin } = await rejectedOrg(t);
+    await admin.client.mutation(api.orgs.resubmit, {
+      orgId,
+      name: "  Precious AFC  ",
+    });
+    expect((await getOrgDoc(t, orgId))!.name).toBe("Precious AFC");
+    const [row] = await auditRows(t, orgId, "orgs.resubmit");
+    expect(row).toMatchObject({
+      before: { status: "rejected", name: "Org A" },
+      after: { status: "pending", name: "Precious AFC" },
+    });
+  });
+
+  test("an invalid name is VALIDATION and changes nothing", async () => {
+    const t = newTest();
+    const { orgId, admin } = await rejectedOrg(t);
+    await expectCode(
+      admin.client.mutation(api.orgs.resubmit, { orgId, name: " x " }),
+      "VALIDATION",
+    );
+    expect(await getOrgDoc(t, orgId)).toMatchObject({
+      status: "rejected",
+      name: "Org A",
+    });
+    expect(await auditRows(t, orgId, "orgs.resubmit")).toEqual([]);
+  });
+
+  test("staff is FORBIDDEN", async () => {
+    const t = newTest();
+    const { orgId } = await rejectedOrg(t);
+    const staff = await addStaff(t, orgId, "StaffA");
+    await expectCode(
+      staff.client.mutation(api.orgs.resubmit, { orgId }),
+      "FORBIDDEN",
+    );
+    expect((await getOrgDoc(t, orgId))!.status).toBe("rejected");
+  });
+
+  test("a deactivated admin is FORBIDDEN", async () => {
+    const t = newTest();
+    const { orgId, admin } = await rejectedOrg(t);
+    await t.run(async (ctx) => {
+      await ctx.db.patch("members", admin.memberId, { status: "deactivated" });
+    });
+    await expectCode(
+      admin.client.mutation(api.orgs.resubmit, { orgId }),
+      "FORBIDDEN",
+    );
+    expect((await getOrgDoc(t, orgId))!.status).toBe("rejected");
+  });
+
+  test("a non-member is FORBIDDEN, even the admin of another org", async () => {
+    const t = newTest();
+    const { orgId } = await rejectedOrg(t);
+    const other = await createPendingOrg(t, "B");
+    const outsider = await signIn(t, "Outsider");
+    for (const client of [other.admin.client, outsider.client]) {
+      await expectCode(
+        client.mutation(api.orgs.resubmit, { orgId }),
+        "FORBIDDEN",
+      );
+    }
+    expect((await getOrgDoc(t, orgId))!.status).toBe("rejected");
+  });
+
+  test("the platform admin who rejected it is FORBIDDEN (not a member)", async () => {
+    const t = newTest();
+    const { orgId, platformAdmin } = await rejectedOrg(t);
+    await expectCode(
+      platformAdmin.client.mutation(api.orgs.resubmit, { orgId }),
+      "FORBIDDEN",
+    );
+  });
+
+  test.each(["pending", "approved", "suspended"] as const)(
+    "a %s org is CONFLICT and unchanged",
+    async (status) => {
+      const t = newTest();
+      const { orgId, admin } = await createPendingOrg(t, "A");
+      await setStatus(t, orgId, status);
+      await expectCode(
+        admin.client.mutation(api.orgs.resubmit, { orgId }),
+        "CONFLICT",
+      );
+      expect((await getOrgDoc(t, orgId))!.status).toBe(status);
+      expect(await auditRows(t, orgId, "orgs.resubmit")).toEqual([]);
+    },
+  );
+});

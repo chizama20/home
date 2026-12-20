@@ -1,7 +1,13 @@
 import { defineSchema, defineTable } from "convex/server";
 import { authTables } from "@convex-dev/auth/server"
 import { v } from "convex/values";
-import { memberRoleValidator, memberStatusValidator } from "./lib/validators";
+import {
+    memberRoleValidator,
+    memberStatusValidator,
+    orgReviewStateValidator,
+    orgStatusValidator,
+    platformAuditActionValidator,
+} from "./lib/validators";
 
 const schema = defineSchema({
     ...authTables,
@@ -22,18 +28,30 @@ const schema = defineSchema({
         .index("phone", ["phone"]),
 
     // An operator (e.g. Precious AFC Home). Slugs are normalized and unique,
-    // enforced in orgs.create.
+    // enforced in orgs.create. Starts "pending" until a platform admin
+    // reviews it; the review fields record only the latest review.
     orgs: defineTable({
         name: v.string(),
         slug: v.string(),
-        status: v.union(
-            v.literal("pending"),
-            v.literal("approved"),
-            v.literal("rejected"),
-            v.literal("suspended"),
-        ),
+        status: orgStatusValidator,
         createdBy: v.id("users"),
-    }).index("by_slug", ["slug"]),
+        // A platformAdmins row; those are soft-deleted only, never removed.
+        reviewedBy: v.optional(v.id("platformAdmins")),
+        reviewedAt: v.optional(v.number()),
+        reviewNote: v.optional(v.string()),
+    })
+        .index("by_slug", ["slug"])
+        .index("by_status", ["status"]),
+
+    // Operators of the platform itself (not org members). Granted only via
+    // the internal platform.grant mutation from the CLI. Never hard-delete a
+    // row: orgs.reviewedBy and platformAuditLog.actorId point here, so
+    // revocation must be a soft delete (a future revokedAt field, §6).
+    platformAdmins: defineTable({
+        userId: v.id("users"),
+        grantedAt: v.number(),
+        grantedByNote: v.optional(v.string()),
+    }).index("by_userId", ["userId"]),
 
     // A user's role in one org. Never deleted, only deactivated.
     // At most one row per (orgId, userId).
@@ -76,6 +94,18 @@ const schema = defineSchema({
     })
         .index("by_orgId", ["orgId"])
         .index("by_orgId_and_table", ["orgId", "table"]),
+
+    // Append-only record of platform review actions on orgs. Kept apart from
+    // auditLog so actorId stays Id<"members"> there (ADR 0003) and platform
+    // actions never show in an org's own audit. Written only via
+    // lib/platformAudit.ts; no code path updates or deletes rows.
+    platformAuditLog: defineTable({
+        orgId: v.id("orgs"),
+        actorId: v.id("platformAdmins"),
+        action: platformAuditActionValidator,
+        before: orgReviewStateValidator,
+        after: orgReviewStateValidator,
+    }).index("by_orgId", ["orgId"]),
 });
 
 export default schema;

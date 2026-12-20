@@ -3,6 +3,7 @@ import type { MutationCtx } from "../_generated/server";
 
 export type AuditAction =
   | "orgs.create"
+  | "orgs.resubmit"
   | "homes.create"
   | "homes.update"
   | "homes.archive"

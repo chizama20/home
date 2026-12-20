@@ -6,10 +6,15 @@ import type { FunctionReturnType } from "convex/server";
 
 import type { api } from "../../../../convex/_generated/api";
 import { useResolveSlug } from "../api/use-resolve-slug";
+import { OrgInactiveState } from "./org-inactive-state";
 
-export type CurrentOrg = NonNullable<
-  FunctionReturnType<typeof api.orgs.resolveSlug>
-> & { slug: string };
+type ResolvedOrg = NonNullable<FunctionReturnType<typeof api.orgs.resolveSlug>>;
+
+export type CurrentOrg = Extract<ResolvedOrg, { kind: "active" }> & {
+  slug: string;
+};
+
+export type InactiveOrg = Extract<ResolvedOrg, { kind: "inactive" }>;
 
 const CurrentOrgContext = createContext<CurrentOrg | null>(null);
 
@@ -21,8 +26,9 @@ interface CurrentOrgProviderProps {
 }
 
 // Resolves the org behind the URL once for everything under /[orgSlug].
-// Children only render for an active member, so they can rely on
-// useCurrentOrg() returning an org.
+// Children only render for an active member of an approved org, so they can
+// rely on useCurrentOrg() returning an org. Members of an org that isn't
+// approved see OrgInactiveState instead.
 export const CurrentOrgProvider = ({
   slug,
   fallback,
@@ -37,10 +43,11 @@ export const CurrentOrgProvider = ({
   }, [data, router]);
 
   const org = useMemo<CurrentOrg | null>(
-    () => (data ? { ...data, slug } : null),
+    () => (data?.kind === "active" ? { ...data, slug } : null),
     [data, slug],
   );
 
+  if (data?.kind === "inactive") return <OrgInactiveState org={data} />;
   if (org === null) return fallback;
 
   return <CurrentOrgContext value={org}>{children}</CurrentOrgContext>;

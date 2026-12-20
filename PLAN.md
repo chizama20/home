@@ -9,12 +9,12 @@
 
 | | |
 |---|---|
-| **Current step** | **Step 4 — Org approval + pending screen** |
-| **Next action** | start Step 4 |
+| **Current step** | **Step 4 — Org approval + pending screen** (backend done + reviewed, uncommitted) |
+| **Next action** | frontend-god builds pending screen + `/admin/orgs` |
 | **Branch** | `develop` |
-| **Last commit** | `46f1445` Step 3 — Homes + audit + full access layer |
+| **Last commit** | `98756ce` Update PLAN.md (code: `46f1445` Step 3) |
 | **Blocked on** | nothing |
-| **Last updated** | Nov 14, 2026 |
+| **Last updated** | Dec 13, 2026 |
 
 ---
 
@@ -26,15 +26,17 @@
 | 1 | Org admin creates an org | ✅ Done — `4349ed9` |
 | 2 | Sidebar shell | ✅ Done — `bb5949f` |
 | 3 | Homes + audit + full access layer | ✅ Done — `46f1445` |
-| 4 | Org approval + pending screen | 🔨 **Current** |
+| 4 | Org approval + pending screen | 🔨 **Current** — backend done + reviewed (uncommitted), UI next |
 | 5 | Team and invites | ⬜ |
 | 6a | Shifts — model and week grid | ⬜ |
 | 6b | Shifts — publish and notify | ⬜ |
-| 6c | Shifts — open shifts and requests | ⬜ |,'
+| 6c | Shifts — open shifts and requests | ⬜ |
+| 7 | Availability and time off | ⬜ |
 | 8 | Time clock | ⬜ |
 | 9 | Timesheets | ⬜ |
 | 10 | Residents and launch readiness | ⬜ |
 | 11 | Daily logs | ⬜ |
+| 12 | Incident reports | ⬜ |
 
 Legend: ✅ done · 🔨 in progress · ⬜ not started · ⛔ blocked
 
@@ -268,6 +270,13 @@ src/lib/errors.ts   shared error mapper: codes → friendly messages (also plain
 
 **Done when:** pending org can't reach any `[orgSlug]` page · approval flips it live without refresh · approved org redirects to `/onboarding/home`
 
+**Status (Dec 13, 2026):**
+- ✅ Backend (uncommitted): `orgs` review fields + `by_status`, `platformAdmins`, new orgs start `pending`, tagged `resolveSlug` (inactive variant carries `name` + rejection note for admins only), `myMemberships` returns status, `platformAdminQuery`/`Mutation`, `convex/platform.ts` (`grant`, `viewer`, `listOrgs` w/ `createdBy`, `approveOrg`, `rejectOrg`, `suspendOrg`, `reinstateOrg`), `orgs.resubmit`, `platformAuditLog` table + `lib/platformAudit.ts`. 131/131 tests, lint clean.
+- ✅ senior-architect review (Dec 12) — APPROVE WITH CHANGES; all blocking + must-fix items applied
+- 🔨 Frontend typecheck fix (`CurrentOrgProvider` narrows to `active`, inactive placeholder) — frontend-god
+- ⬜ UI: full pending/rejected/suspended screen (live, redirects to `/onboarding/home` on approval, resubmit form) and `/admin/orgs` (approve, reject, suspend, reinstate)
+- ⬜ Baba's manual test
+
 ---
 
 ### Step 5 — Team and invites
@@ -494,7 +503,7 @@ Admin and Staff only. Manager comes later.
 | Table | Step | Key fields | Indexes |
 |---|---|---|---|
 | `users` | — | name, firstName, lastName, email, image | Convex Auth's |
-| `orgs` | 1 | name, slug, status, createdBy · reviewedBy?, reviewedAt?, reviewNote? (Step 5) | `by_slug` · `by_status` (Step 5) |
+| `orgs` | 1 | name, slug, status, createdBy · reviewedBy?, reviewedAt?, reviewNote? (Step 4) | `by_slug` · `by_status` (Step 4) |
 | `members` | 1 | orgId, userId, role, status · primaryHomeId? (Step 3) | `by_userId_and_status`, `by_orgId`, `by_orgId_and_userId` |
 | `homes` | 3 | orgId, name, address?, timezone, archivedAt? | `by_orgId` |
 | `auditLog` | 3 | orgId, actorId, action, table, docId, before?, after? | `by_orgId` |
@@ -676,6 +685,9 @@ convex/  orgs  homes  members  invites  platform  shifts  shiftRequests  availab
 | Nov 14, 2026 | `homes.get` returns active homes only (NOT_FOUND for archived) — `archivedAt` dropped from return shape; a future archived-view gets its own `adminQuery` |
 | Nov 14, 2026 | `localDateString` / `startOfLocalDay` deferred to Step 6 — Step 3 uses only `canonicalizeTimezone`; week/day boundaries designed with DST tests in Step 6 |
 | Nov 14, 2026 | `setPrimaryHome` admin-only — staff cannot set their own preferred home for now |
+| Dec 12, 2026 | Platform review actions (approve/reject/suspend/reinstate) audited in a separate `platformAuditLog` table (`actorId: Id<"platformAdmins">`, `by_orgId`) — keeps ADR 0003 intact and keeps platform actions out of org-visible audit |
+| Dec 12, 2026 | Suspension is reversible via a separate `reinstateOrg` (suspended → approved), distinct from first-time approval |
+| Dec 12, 2026 | Org status machine: pending→approved/rejected · rejected→approved (platform) · rejected→pending (org admin `resubmit`) · approved→suspended · suspended→approved (`reinstate`); everything else `CONFLICT` |
 
 ---
 
@@ -703,7 +715,13 @@ Findings from reviews, parked under the step that fixes them.
 - [ ] Admin Dash empty state gets an "Add your first home" action
 
 **Step 4**
-- [ ] `resolveSlug` must never return `null` for an org that `myMemberships` still lists — otherwise `/` ↔ `/x/dash` redirect loop. The tagged result avoids it; keep it explicit.
+- [x] `resolveSlug` must never return `null` for an org that `myMemberships` still lists — otherwise `/` ↔ `/x/dash` redirect loop. The tagged result avoids it; keep it explicit. *(verified by senior-architect, Dec 12)*
+- [ ] `CurrentOrgProvider` must narrow `resolveSlug` to `kind: "active"` and route `inactive` to the pending screen — fixes the current tsc errors in `app-shell.tsx` / `section-empty.tsx`; must land in the same commit as the backend
+- [ ] `/admin/orgs` guarded by `platform.viewer` (UI routing only — server guard stays in `platformAdminQuery`/`Mutation`)
+
+**Later** (from Step 4 review)
+- [ ] `platform.listOrgs` caps at `take(100)` — switch to `.paginate()` once orgs exceed ~100
+- [ ] Platform admin revoke must be a soft-delete (`revokedAt`), never a hard delete — `orgs.reviewedBy` and `platformAuditLog.actorId` reference it
 
 **Step 5**
 - [ ] Account linking: password + Google with the same email = two users. Solved by email verification before invites.
@@ -741,6 +759,23 @@ Findings from reviews, parked under the step that fixes them.
 
 ---
 
+## 14. Session log
+
+Newest first. One or two lines per session.
+
+- **Dec 20, 2026** — Project audit: tsc/lint/build/131 tests green. Rewrote `README.md` (was create-next-app boilerplate). Found Step 3 UI never built (Settings → Homes, home switcher, `/onboarding/home`), which Step 4's approval redirect depends on. Waiting on Baba's call.
+- **Dec 13, 2026** — senior-architect reviewed Step 4 backend (approve with changes). Baba chose separate `platformAuditLog` + reinstate. backend-demon applied all fixes: `resubmit`, `reinstateOrg`, `viewer`, richer `resolveSlug`/`listOrgs`, platform audit. 131/131 tests.
+- **Dec 12, 2026** — Synced PLAN.md with the working tree: Step 4 backend found built (uncommitted, 98/98 tests green); UI, resubmit and review still to do. Fixed progress table (added Steps 7 and 12), reordered §14/§15.
+- **Oct 23, 2026** — Requirements session: DWIHN Daily Progress Note form analyzed; Step 11 (Daily Logs) and Step 12 (Incident Reports) fully specced; data model finalized; all design decisions logged.
+- **Nov 14, 2026** — Phase 0 for Step 3 complete. Research, domain model, grilling done. Steps 4↔5 reordered (approval before invites). Decisions logged. Claude Doc pending. Ready for backend-demon.
+- **Nov 1, 2026** — Step 2 passed Baba's manual test. Marked done (`bb5949f`). Step 3 is next.
+- **Oct 11, 2026** — Step 2 built (frontend-god finished the shell: `[orgSlug]` layout + 6 section pages, bottom tab bar on phones, theme in account menu, Dash at `/dash`). senior-architect approved; default theme fixed to light. tsc/lint/build green.
+- **Oct 11, 2026** — Paused mid-Step 2 (frontend-god building the shell, uncommitted). Rule added: Claude never commits; Baba does.
+- **Oct 11, 2026** — Step 1 done: orgs + members, access layer, onboarding, org page; Baba's manual test passed. App titled "Home".
+- **Oct 11, 2026** — Merged the two planning docs into this `PLAN.md`. Built the agent team. Step 0 done (Google auth fixed, proxy rename, navy tokens) → `389b17b` on `develop`. Next: Step 1 backend.
+
+---
+
 ## 15. Phase 0 — Grilling + Docs setup
 
 Each step gets a Claude Doc created at the start of Phase 0. Format:
@@ -764,17 +799,3 @@ Sections:
 6. Decisions from the doc → §11 Decisions log before coding starts
 
 **Step 3 doc:** *(to be created when Step 3 Phase 0 starts)*
-
----
-
-## 14. Session log
-
-Newest first. One or two lines per session.
-
-- **Oct 23, 2026** — Requirements session: DWIHN Daily Progress Note form analyzed; Step 11 (Daily Logs) and Step 12 (Incident Reports) fully specced; data model finalized; all design decisions logged.
-- **Nov 14, 2026** — Phase 0 for Step 3 complete. Research, domain model, grilling done. Steps 4↔5 reordered (approval before invites). Decisions logged. Claude Doc pending. Ready for backend-demon.
-- **Nov 1, 2026** — Step 2 passed Baba's manual test. Marked done (`bb5949f`). Step 3 is next.
-- **Oct 11, 2026** — Step 2 built (frontend-god finished the shell: `[orgSlug]` layout + 6 section pages, bottom tab bar on phones, theme in account menu, Dash at `/dash`). senior-architect approved; default theme fixed to light. tsc/lint/build green.
-- **Oct 11, 2026** — Paused mid-Step 2 (frontend-god building the shell, uncommitted). Rule added: Claude never commits; Baba does.
-- **Oct 11, 2026** — Step 1 done: orgs + members, access layer, onboarding, org page; Baba's manual test passed. App titled "Home".
-- **Oct 11, 2026** — Merged the two planning docs into this `PLAN.md`. Built the agent team. Step 0 done (Google auth fixed, proxy rename, navy tokens) → `389b17b` on `develop`. Next: Step 1 backend.

@@ -1,18 +1,15 @@
 import { v } from "convex/values";
-// Raw builders: orgs.create runs before the caller is a member, and
-// myMemberships/resolveSlug run before an orgId is known, so orgQuery /
-// orgMutation can't apply. Each handler still starts with requireUser.
+// Raw builders: orgs.create runs before the caller is a member,
+// myMemberships/resolveSlug run before an orgId is known, and resubmit
+// targets a rejected org that requireMember rejects, so the org wrappers
+// can't apply. Each handler still starts with requireUser.
 // eslint-disable-next-line no-restricted-imports
 import { mutation, query } from "./_generated/server";
-import {
-  assertOrgActive,
-  getActiveMember,
-  requireUser,
-} from "./lib/access";
+import { getActiveMember, requireUser } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { appError } from "./lib/errors";
 import { normalizeSlug, validateOrgName, validateSlug } from "./lib/slug";
-import { memberRoleValidator } from "./lib/validators";
+import { memberRoleValidator, orgStatusValidator } from "./lib/validators";
 
 // A person belongs to a handful of orgs; this bounds the list query.
 const MAX_MEMBERSHIPS = 50;
@@ -55,11 +52,11 @@ export const create = mutation({
       throw appError("CONFLICT", "That URL is already taken");
     }
 
-    // Approval gate arrives in Step 5; until then orgs start approved.
+    // Unusable until a platform admin approves it (requireMember).
     const orgId = await ctx.db.insert("orgs", {
       name,
       slug,
-      status: "approved",
+      status: "pending",
       createdBy: userId,
     });
     const memberId = await ctx.db.insert("members", {
@@ -80,13 +77,74 @@ export const create = mutation({
       action: "orgs.create",
       table: "orgs",
       docId: orgId,
-      after: { name, slug, status: "approved" },
+      after: { name, slug, status: "pending" },
     });
     return slug;
   },
 });
 
+// Sends a rejected org back for review (rejected -> pending), optionally
+// renaming it. Admin of the org only. Keeps reviewNote so the platform admin
+// sees why it was rejected last time. Returns null.
+// Raw mutation, not adminMutation: requireMember throws ORG_INACTIVE for a
+// rejected org, so this repeats its signed-in -> active member -> admin checks.
+export const resubmit = mutation({
+  args: { orgId: v.id("orgs"), name: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const userId = await requireUser(ctx);
+    const member = await getActiveMember(ctx, args.orgId, userId);
+    if (member === null) {
+      throw appError("FORBIDDEN", "You don't have access to this organization");
+    }
+    if (member.role !== "admin") {
+      throw appError("FORBIDDEN", "Only admins can do this");
+    }
+    const org = await ctx.db.get("orgs", args.orgId);
+    if (org === null) {
+      // Unreachable while members are never orphaned; fail closed regardless.
+      throw appError("FORBIDDEN", "You don't have access to this organization");
+    }
+    if (org.status !== "rejected") {
+      throw appError(
+        "CONFLICT",
+        "Only a rejected organization can be resubmitted",
+      );
+    }
+
+    let name: string | undefined;
+    if (args.name !== undefined) {
+      name = args.name.trim();
+      const nameError = validateOrgName(name);
+      if (nameError !== null) {
+        throw appError("VALIDATION", nameError);
+      }
+    }
+
+    await ctx.db.patch("orgs", org._id, {
+      status: "pending",
+      ...(name === undefined ? {} : { name }),
+    });
+    await writeAudit(
+      { db: ctx.db, orgId: org._id, member },
+      {
+        action: "orgs.resubmit",
+        table: "orgs",
+        docId: org._id,
+        before: {
+          status: org.status,
+          ...(name === undefined ? {} : { name: org.name }),
+        },
+        after: { status: "pending", ...(name === undefined ? {} : { name }) },
+      },
+    );
+    return null;
+  },
+});
+
 // The caller's active memberships with the org fields the UI needs.
+// Includes orgs that aren't approved, with their status, so `/` can show the
+// pending screen.
 export const myMemberships = query({
   args: {},
   returns: v.array(
@@ -95,6 +153,7 @@ export const myMemberships = query({
       name: v.string(),
       slug: v.string(),
       role: memberRoleValidator,
+      status: orgStatusValidator,
     }),
   ),
   handler: async (ctx) => {
@@ -115,6 +174,7 @@ export const myMemberships = query({
         name: org.name,
         slug: org.slug,
         role: membership.role,
+        status: org.status,
       });
     }
     return result;
@@ -124,15 +184,29 @@ export const myMemberships = query({
 // The org behind a URL slug, if the caller is an active member. Exact match
 // only, so non-canonical URLs return null. Returns the same null for
 // "no such org" and "not a member" so slugs can't be probed.
-// Throws ORG_INACTIVE only to members of an org that isn't approved.
+// Members of an org that isn't approved get { kind: "inactive", status, name }
+// instead of an error, so the UI can render the pending screen; the org's
+// status is only ever revealed to its own active members. reviewNote is
+// included only for a rejected org and only to its admins (so they can fix
+// and resubmit); suspension notes are never exposed. Org functions still
+// throw ORG_INACTIVE via requireMember.
+// Never null for an org myMemberships lists (both require an active
+// membership in an existing org), so `/` and `/[orgSlug]` can't loop.
 export const resolveSlug = query({
   args: { slug: v.string() },
   returns: v.union(
     v.null(),
     v.object({
+      kind: v.literal("active"),
       orgId: v.id("orgs"),
       name: v.string(),
       role: memberRoleValidator,
+    }),
+    v.object({
+      kind: v.literal("inactive"),
+      status: orgStatusValidator,
+      name: v.string(),
+      reviewNote: v.optional(v.string()),
     }),
   ),
   handler: async (ctx, args) => {
@@ -147,7 +221,23 @@ export const resolveSlug = query({
     const member = await getActiveMember(ctx, org._id, userId);
     if (member === null) return null;
 
-    assertOrgActive(org);
-    return { orgId: org._id, name: org.name, role: member.role };
+    if (org.status !== "approved") {
+      const showNote =
+        org.status === "rejected" &&
+        member.role === "admin" &&
+        org.reviewNote !== undefined;
+      return {
+        kind: "inactive" as const,
+        status: org.status,
+        name: org.name,
+        ...(showNote ? { reviewNote: org.reviewNote } : {}),
+      };
+    }
+    return {
+      kind: "active" as const,
+      orgId: org._id,
+      name: org.name,
+      role: member.role,
+    };
   },
 });

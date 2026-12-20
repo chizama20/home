@@ -112,6 +112,49 @@ export const adminMutation = customMutation(mutation, {
   },
 });
 
+// The user's platformAdmins row, or null. Non-throwing so platform.viewer can
+// answer "am I a platform admin?" without erroring for everyone else.
+export async function getPlatformAdmin(
+  ctx: QueryCtx,
+  userId: Id<"users">,
+): Promise<Doc<"platformAdmins"> | null> {
+  return await ctx.db
+    .query("platformAdmins")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .unique();
+}
+
+// The caller's platformAdmins row. Platform admin is independent of org
+// membership: it grants nothing inside an org's data.
+async function requirePlatformAdmin(
+  ctx: QueryCtx,
+): Promise<{ userId: Id<"users">; platformAdmin: Doc<"platformAdmins"> }> {
+  const userId = await requireUser(ctx);
+  const platformAdmin = await getPlatformAdmin(ctx, userId);
+  if (platformAdmin === null) {
+    throw appError("FORBIDDEN", "Platform admin access required");
+  }
+  return { userId, platformAdmin };
+}
+
+// Function builders for platform operations (convex/platform.ts). No orgId:
+// they inject { userId, platformAdmin } into ctx.
+export const platformAdminQuery = customQuery(query, {
+  args: {},
+  input: async (ctx) => {
+    const access = await requirePlatformAdmin(ctx);
+    return { ctx: access, args: {} };
+  },
+});
+
+export const platformAdminMutation = customMutation(mutation, {
+  args: {},
+  input: async (ctx) => {
+    const access = await requirePlatformAdmin(ctx);
+    return { ctx: access, args: {} };
+  },
+});
+
 // Tables whose documents carry an orgId.
 type OrgOwnedTable = {
   [T in TableNames]: Doc<T> extends { orgId: Id<"orgs"> } ? T : never;

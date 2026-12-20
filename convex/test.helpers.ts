@@ -4,7 +4,7 @@
 // collects *.test.ts, so this module exists only for the test suites.
 import { convexTest } from "convex-test";
 import { expect } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
 import type { ErrorCode } from "./lib/errors";
@@ -50,12 +50,11 @@ export type SeededOrg = {
 };
 
 // Creates an org through orgs.create (so the caller becomes its first
-// admin) plus one home through homes.create.
-async function seedOrg(
+// admin) and returns it still pending.
+export async function createPendingOrg(
   t: Test,
   label: string,
-  homeName: string,
-): Promise<SeededOrg> {
+): Promise<{ orgId: Id<"orgs">; slug: string; admin: SeededMember }> {
   const user = await signIn(t, `Admin${label}`);
   const slug = `org-${label.toLowerCase()}`;
   await user.client.mutation(api.orgs.create, { name: `Org ${label}`, slug });
@@ -72,12 +71,38 @@ async function seedOrg(
       .unique();
     return { orgId: org!._id, memberId: member!._id };
   });
-  const homeId = await user.client.mutation(api.homes.create, {
+  return { orgId, slug, admin: { ...user, memberId } };
+}
+
+// A pending org, approved directly in the database, plus one home through
+// homes.create.
+async function seedOrg(
+  t: Test,
+  label: string,
+  homeName: string,
+): Promise<SeededOrg> {
+  const { orgId, admin } = await createPendingOrg(t, label);
+  await t.run(async (ctx) => {
+    await ctx.db.patch("orgs", orgId, { status: "approved" });
+  });
+  const homeId = await admin.client.mutation(api.homes.create, {
     orgId,
     name: homeName,
     timezone: "America/Detroit",
   });
-  return { orgId, homeId, admin: { ...user, memberId } };
+  return { orgId, homeId, admin };
+}
+
+// A signed-in user granted platform admin through platform.grant.
+export async function signInPlatformAdmin(
+  t: Test,
+  name: string,
+): Promise<SignedInUser & { platformAdminId: Id<"platformAdmins"> }> {
+  const user = await signIn(t, name);
+  const platformAdminId = await t.mutation(internal.platform.grant, {
+    userId: user.userId,
+  });
+  return { ...user, platformAdminId };
 }
 
 // Inserts an active staff membership directly; invites arrive in Step 5.
