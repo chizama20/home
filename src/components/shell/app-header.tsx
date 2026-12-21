@@ -37,7 +37,7 @@ export const AppHeader = ({ title, orgName, settingsHref, back }: AppHeaderProps
     <div className="flex shrink-0 items-center gap-2">
       <HomeSwitcher />
       <div className="md:hidden">
-        <UserButton settingsHref={settingsHref} />
+        <UserButton settingsHref={settingsHref} orgName={orgName} />
       </div>
     </div>
   </HeaderFrame>

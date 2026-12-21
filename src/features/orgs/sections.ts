@@ -10,6 +10,12 @@ export const ORG_SECTIONS = [
 
 export type OrgSection = (typeof ORG_SECTIONS)[number];
 
+// "/" showing the org picker even when a last org is remembered (the account
+// menu's "Switch organization"). A query param, not a route: every top-level
+// segment that isn't reserved is an org slug.
+export const ORG_PICKER_PARAM = "pick";
+export const ORG_PICKER_PATH = `/?${ORG_PICKER_PARAM}=1`;
+
 // Where an org link points. Dash is the landing page for every role.
 export const orgPath = (slug: string, section: OrgSection = "dash") =>
   `/${slug}/${section}`;

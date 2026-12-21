@@ -4,17 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { CheckIcon } from "lucide-react";
 
 import { UserButton } from "@/features/auth/components/user-button";
+import { ORG_STATUS_LABELS } from "../lib/org-status-copy";
 import type { InactiveOrg } from "./current-org-provider";
 import { ResubmitOrgForm } from "./resubmit-org-form";
 
 type Status = InactiveOrg["status"];
 type Role = InactiveOrg["role"];
-
-const LABELS: Record<Status, string> = {
-  pending: "Pending review",
-  rejected: "Not approved",
-  suspended: "Suspended",
-};
 
 const SUSPENDED =
   "Access to this organization is suspended. Its records are kept. Contact the Home team to restore access.";
@@ -53,11 +48,11 @@ export const OrgInactiveState = ({ org }: { org: InactiveOrg }) => {
   return (
     <div className="flex min-h-full flex-col">
       <header className="flex h-14 items-center justify-end border-b border-border bg-card px-4">
-        <UserButton />
+        <UserButton orgName={org.name} />
       </header>
       <main className="flex flex-1 justify-center px-4 py-8 sm:py-16">
         <div className="w-full max-w-md">
-          <p className="text-sm font-medium text-muted-foreground">{LABELS[org.status]}</p>
+          <p className="text-sm font-medium text-muted-foreground">{ORG_STATUS_LABELS[org.status]}</p>
           <h1
             ref={headingRef}
             tabIndex={-1}

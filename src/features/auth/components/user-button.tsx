@@ -2,7 +2,13 @@
 
 import Link from "next/link";
 import { useTheme } from "next-themes";
-import { ChevronsUpDownIcon, LogOutIcon, SettingsIcon, ShieldCheckIcon } from "lucide-react";
+import {
+    ArrowLeftRightIcon,
+    ChevronsUpDownIcon,
+    LogOutIcon,
+    SettingsIcon,
+    ShieldCheckIcon,
+} from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { THEME_OPTIONS } from "@/lib/theme";
@@ -19,6 +25,8 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useMyMemberships } from "@/features/orgs/api/use-my-memberships";
+import { ORG_PICKER_PATH } from "@/features/orgs/sections";
 import { usePlatformViewer } from "@/features/platform/api/use-platform-viewer";
 import { useAuthFlows } from "../api/use-auth-flows";
 import { useCurrentUser } from "../api/use-current-user";
@@ -28,14 +36,19 @@ interface UserButtonProps {
     variant?: "header" | "rail";
     // Shown as a menu item when there's an org to open settings for.
     settingsHref?: string;
+    // The org being viewed. Someone in several orgs sees it in the menu with
+    // "Switch organization"; everyone else sees no org section.
+    orgName?: string;
 }
 
-export const UserButton = ({ variant = "header", settingsHref }: UserButtonProps) => {
+export const UserButton = ({ variant = "header", settingsHref, orgName }: UserButtonProps) => {
     const { signOut } = useAuthFlows();
     const { theme, setTheme } = useTheme();
     const { data: user, isLoading } = useCurrentUser();
     // Platform admins get a way into /admin/orgs; no one else sees the item.
     const { data: viewer } = usePlatformViewer();
+    const { data: memberships } = useMyMemberships();
+    const canSwitchOrg = orgName !== undefined && (memberships?.length ?? 0) > 1;
     const isRail = variant === "rail";
 
     if (isLoading) {
@@ -99,6 +112,20 @@ export const UserButton = ({ variant = "header", settingsHref }: UserButtonProps
                     )}
                 </div>
                 <DropdownMenuSeparator />
+                {canSwitchOrg && (
+                    <>
+                        <DropdownMenuGroup>
+                            <DropdownMenuLabel className="truncate" title={orgName}>
+                                {orgName}
+                            </DropdownMenuLabel>
+                            <DropdownMenuItem render={<Link href={ORG_PICKER_PATH} />}>
+                                <ArrowLeftRightIcon aria-hidden="true" />
+                                Switch organization
+                            </DropdownMenuItem>
+                        </DropdownMenuGroup>
+                        <DropdownMenuSeparator />
+                    </>
+                )}
                 <DropdownMenuGroup>
                     <DropdownMenuLabel>Theme</DropdownMenuLabel>
                     <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>

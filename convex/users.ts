@@ -5,12 +5,15 @@ import { internalQuery, query } from "./_generated/server";
 import { normalizeEmail } from "./lib/emailAddress";
 import { memberRoleValidator, memberStatusValidator } from "./lib/validators";
 
-// The signed-in user's public profile, or null when signed out.
+// The signed-in user's public profile, or null when signed out. userId is
+// the caller's own ID, for client-side per-device storage keys (the org
+// picker's last org); the server never accepts it back as proof of anything.
 export const current = query({
   args: {},
   returns: v.union(
     v.null(),
     v.object({
+      userId: v.id("users"),
       name: v.union(v.string(), v.null()),
       firstName: v.union(v.string(), v.null()),
       lastName: v.union(v.string(), v.null()),
@@ -32,6 +35,7 @@ export const current = query({
     }
 
     return {
+      userId: user._id,
       name: user.name ?? null,
       firstName: user.firstName ?? null,
       lastName: user.lastName ?? null,

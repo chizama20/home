@@ -1,14 +1,8 @@
 "use client";
 
-import {
-  createContext,
-  use,
-  useCallback,
-  useMemo,
-  useSyncExternalStore,
-  type ReactNode,
-} from "react";
+import { createContext, use, useMemo, type ReactNode } from "react";
 
+import { useDeviceStorage } from "@/lib/device-storage";
 import { useCurrentOrg } from "@/features/orgs/components/current-org-provider";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { useHomes, type Home } from "../api/use-homes";
@@ -27,43 +21,6 @@ const CurrentHomeContext = createContext<CurrentHome | null>(null);
 // §12). Keyed by member, not org, so people sharing a house tablet don't
 // inherit each other's pick.
 const storageKey = (memberId: Id<"members">) => `home:current-home:${memberId}`;
-// localStorage only fires "storage" in other tabs; this tells this one.
-const CHANGE_EVENT = "home:current-home-change";
-
-const subscribe = (onChange: () => void) => {
-  window.addEventListener("storage", onChange);
-  window.addEventListener(CHANGE_EVENT, onChange);
-  return () => {
-    window.removeEventListener("storage", onChange);
-    window.removeEventListener(CHANGE_EVENT, onChange);
-  };
-};
-
-// Storage can throw (blocked site data, some private modes, a full quota).
-// Then the choice lives in memory for this page load instead, and memory wins
-// over whatever stale value localStorage still holds.
-const memory = new Map<string, string>();
-
-const readStored = (key: string): string | null => {
-  const remembered = memory.get(key);
-  if (remembered !== undefined) return remembered;
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-};
-
-const writeStored = (key: string, value: string) => {
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    memory.set(key, value);
-  }
-  window.dispatchEvent(new Event(CHANGE_EVENT));
-};
-
-const getServerSnapshot = () => null;
 
 // The home everything under /[orgSlug] is looking at. One home at a time for
 // every role (no "All homes", PLAN.md §11). A saved choice that is no longer
@@ -73,18 +30,7 @@ const getServerSnapshot = () => null;
 export const CurrentHomeProvider = ({ children }: { children: ReactNode }) => {
   const { memberId, primaryHomeId } = useCurrentOrg();
   const { data: homes } = useHomes();
-  const key = storageKey(memberId);
-
-  const storedId = useSyncExternalStore(
-    subscribe,
-    () => readStored(key),
-    getServerSnapshot,
-  );
-
-  const selectHome = useCallback(
-    (homeId: Id<"homes">) => writeStored(key, homeId),
-    [key],
-  );
+  const [storedId, selectHome] = useDeviceStorage(storageKey(memberId));
 
   const value = useMemo<CurrentHome>(() => {
     const currentHome =

@@ -9,6 +9,7 @@ import { isSigningOut } from "@/features/auth/api/use-auth-flows";
 import { signInUrl } from "@/lib/safe-redirect";
 
 import type { api } from "../../../../convex/_generated/api";
+import { useLastOrg } from "../api/use-last-org";
 import { useResolveSlug } from "../api/use-resolve-slug";
 import { OrgInactiveState } from "./org-inactive-state";
 
@@ -32,7 +33,8 @@ interface CurrentOrgProviderProps {
 // Resolves the org behind the URL once for everything under /[orgSlug].
 // Children only render for an active member of an approved org, so they can
 // rely on useCurrentOrg() returning an org. Members of an org that isn't
-// approved see OrgInactiveState instead.
+// approved see OrgInactiveState instead. Landing in any org the person
+// belongs to (approved or not) makes it their last org on this device.
 export const CurrentOrgProvider = ({
   slug,
   fallback,
@@ -41,6 +43,8 @@ export const CurrentOrgProvider = ({
   const router = useRouter();
   const { isLoading: authLoading, isAuthenticated } = useConvexAuth();
   const { data } = useResolveSlug(slug);
+  const { rememberOrg } = useLastOrg();
+  const landedOrgId = data?.orgId;
 
   // The session ended with the tab open (refresh token expired or revoked):
   // queries are skipped and would leave the skeleton up forever. Sign in
@@ -51,6 +55,10 @@ export const CurrentOrgProvider = ({
     const { pathname, search } = window.location;
     router.replace(signInUrl(`${pathname}${search}`));
   }, [authLoading, isAuthenticated, router]);
+
+  useEffect(() => {
+    if (landedOrgId !== undefined) rememberOrg(landedOrgId);
+  }, [landedOrgId, rememberOrg]);
 
   // Not a member, no such org, or a non-canonical URL: same answer for all.
   useEffect(() => {

@@ -4,6 +4,7 @@ import { useEffect, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 
 import { useCurrentOrg } from "@/features/orgs/components/current-org-provider";
+import { onboardingHomePath } from "../lib/onboarding-home";
 import { useCurrentHome } from "./current-home-provider";
 
 interface FirstHomeGateProps {
@@ -12,8 +13,9 @@ interface FirstHomeGateProps {
   children: ReactNode;
 }
 
-// Sends an admin whose org has no active homes to /onboarding/home. This is
-// how a just-approved org reaches its next step: the pending screen is
+// Sends an admin whose org has no active homes to /onboarding/home for this
+// org (?org=, so someone in several orgs adds it to the right one). This is
+// how a just-approved org reaches its next step: the pending org screen is
 // replaced by the shell the moment resolveSlug turns active, so the redirect
 // has to live here, where that transition lands.
 //
@@ -22,14 +24,14 @@ interface FirstHomeGateProps {
 // so nobody is redirected on a value that's still loading.
 export const FirstHomeGate = ({ fallback, children }: FirstHomeGateProps) => {
   const router = useRouter();
-  const { role } = useCurrentOrg();
+  const { role, slug } = useCurrentOrg();
   const { homes } = useCurrentHome();
   const isAdmin = role === "admin";
   const needsFirstHome = isAdmin && homes !== undefined && homes.length === 0;
 
   useEffect(() => {
-    if (needsFirstHome) router.replace("/onboarding/home");
-  }, [needsFirstHome, router]);
+    if (needsFirstHome) router.replace(onboardingHomePath(slug));
+  }, [needsFirstHome, router, slug]);
 
   if (isAdmin && (homes === undefined || needsFirstHome)) return fallback;
   return children;

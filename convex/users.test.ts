@@ -72,3 +72,19 @@ test("current reports whether the email is verified, and null when signed out", 
   );
   expect((await ann.client.query(api.users.current, {}))?.emailVerified).toBe(true);
 });
+
+test("current returns exactly the caller's own profile and userId", async () => {
+  const t = newTest();
+  const ann = await signIn(t, "Ann");
+  const bob = await signIn(t, "Bob");
+  expect(await ann.client.query(api.users.current, {})).toEqual({
+    userId: ann.userId,
+    name: "Ann",
+    firstName: null,
+    lastName: null,
+    email: "ann@example.com",
+    image: null,
+    emailVerified: false,
+  });
+  expect((await bob.client.query(api.users.current, {}))?.userId).toBe(bob.userId);
+});

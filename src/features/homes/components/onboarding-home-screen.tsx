@@ -15,11 +15,11 @@ import {
 import { orgPath } from "@/features/orgs/sections";
 import { useCreateHome } from "../api/use-create-home";
 import { useHomes } from "../api/use-homes";
+import { pickOnboardingOrg } from "../lib/onboarding-home";
 import { HomeForm } from "./home-form";
 
 const TITLE = "Add your first home";
-const DESCRIPTION =
-  "Where your team works. You can add more homes later in Settings.";
+const DESCRIPTION = "Where your team works. You can add more homes later in Settings.";
 const FORM_SHAPE = ["plain", "hint", "plain"] as const;
 
 const Loading = () => (
@@ -28,26 +28,25 @@ const Loading = () => (
   </OnboardingFrame>
 );
 
-// /onboarding/home: the step after a platform admin approves a new org. It
-// lives outside /[orgSlug], so the org comes from the caller's memberships:
-// the first one they administer that is approved. Anyone else goes back to "/", which sends
-// them to their org (or its pending screen) or to org onboarding.
-export const OnboardingHomeScreen = () => {
+// /onboarding/home?org=<slug>: the step after a platform admin approves a
+// new org. It lives outside /[orgSlug], so the org comes from ?org=, checked
+// against the caller's memberships (pickOnboardingOrg). Anyone without an
+// org this step can be for goes back to "/", which sends them to their org
+// (or its pending org screen), the picker, or org onboarding.
+export const OnboardingHomeScreen = ({ slug }: { slug: string | undefined }) => {
   const router = useRouter();
   const { data: memberships } = useMyMemberships();
-  const org = memberships?.find(
-    (membership) => membership.role === "admin" && membership.status === "approved",
-  );
-  const noApprovedAdminOrg = memberships !== undefined && org === undefined;
+  const target = pickOnboardingOrg(memberships, slug);
+  const sendHome = target.kind === "root";
 
   useEffect(() => {
-    if (noApprovedAdminOrg) router.replace("/");
-  }, [noApprovedAdminOrg, router]);
+    if (sendHome) router.replace("/");
+  }, [sendHome, router]);
 
-  if (org === undefined) return <Loading />;
+  if (target.kind !== "org") return <Loading />;
 
   return (
-    <CurrentOrgProvider slug={org.slug} fallback={<Loading />}>
+    <CurrentOrgProvider key={target.slug} slug={target.slug} fallback={<Loading />}>
       <FirstHomeStep />
     </CurrentOrgProvider>
   );
@@ -56,7 +55,7 @@ export const OnboardingHomeScreen = () => {
 // The org has to have no homes; otherwise this step is done and Dash is next.
 const FirstHomeStep = () => {
   const router = useRouter();
-  const { slug } = useCurrentOrg();
+  const { slug, name } = useCurrentOrg();
   const { data: homes } = useHomes();
   const { createHome } = useCreateHome();
   const hasHomes = homes !== undefined && homes.length > 0;
@@ -68,7 +67,7 @@ const FirstHomeStep = () => {
   if (homes === undefined || hasHomes) return <Loading />;
 
   return (
-    <OnboardingFrame title={TITLE} description={DESCRIPTION}>
+    <OnboardingFrame title={TITLE} description={`For ${name}. ${DESCRIPTION}`}>
       <HomeForm
         layout="page"
         submitLabel="Continue"

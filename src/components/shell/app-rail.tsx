@@ -28,7 +28,7 @@ export const AppRail = ({ orgName, slug, items, active }: AppRailProps) => (
         </span>
       </>
     }
-    bottom={<UserButton variant="rail" />}
+    bottom={<UserButton variant="rail" orgName={orgName} />}
   >
     <nav aria-label="Main">
       <ul className="space-y-1">
