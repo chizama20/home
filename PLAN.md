@@ -9,10 +9,10 @@
 
 | | |
 |---|---|
-| **Current step** | **Step 5 — Team and invites** · 5.2 team management committed; 5.3 org picker in progress |
-| **Next action** | Build 5.3 org picker (backend if needed → review → UI → review → fixes); Baba click-throughs for 5.0–5.2 pending |
+| **Current step** | **Step 6 — Shifts** · Phase 0 (research ✅, defaults logged, domain model + simple-first plan drafted; awaiting Baba's confirm) |
+| **Next action** | Baba confirms the Step 6 plan → backend-demon builds 6a (localTime + tests, shifts, week start, CRUD, overlap, copy week) → review → UI |
 | **Branch** | `develop` |
-| **Last commit** | `eefd939` Step 5.1 (5.2 commit follows this edit) |
+| **Last commit** | `6d9f9b9` Step 5.2 team management |
 | **Blocked on** | nothing |
 | **Last updated** | Dec 20, 2026 |
 
@@ -27,8 +27,8 @@
 | 2 | Sidebar shell | ✅ Done — `bb5949f` |
 | 3 | Homes + audit + full access layer | ✅ Done — `46f1445` (backend), `088273e` (UI) |
 | 4 | Org approval + pending screen | ✅ Done — `5a1e699` (backend), `01ad81f` (UI) |
-| 5 | Team and invites | 🔨 **Current** — Phase 0 ✅ · 5.0 ✅ · 5.1 ✅ `eefd939` · 5.2 ✅ committed · 5.3 org picker in progress (click-throughs pending) |
-| 6a | Shifts — model and week grid | ⬜ |
+| 5 | Team and invites | ✅ Done — 5.0 `a364e09`/`f1aa375` · 5.1 `eefd939` · 5.2 `6d9f9b9` · 5.3 org picker · click-throughs passed (Baba, Dec 21) |
+| 6a | Shifts — model and week grid | 🔨 **Next** — Phase 0 in progress |
 | 6b | Shifts — publish and notify | ⬜ |
 | 6c | Shifts — open shifts and requests | ⬜ |
 | 7 | Availability and time off | ⬜ |
@@ -507,7 +507,7 @@ Admin and Staff only. Manager comes later.
 
 ## 6. Data rules
 
-- **Time:** UTC milliseconds. Each home's IANA `timezone` decides display **and** "what day is it here" (weeks, overnight shifts, pay periods). Never compute day boundaries in UTC. Luxon for zone math.
+- **Time:** UTC milliseconds. Each home's IANA `timezone` decides display **and** "what day is it here" (weeks, overnight shifts, pay periods). Never compute day boundaries in UTC. Zone math via the dependency-free Intl helper in `convex/lib/localTime.ts` (Step 6).
 - **Soft delete only:** homes `archivedAt`, members `status: "deactivated"`.
 - **Audit log (Step 3+):** append-only, every org-data mutation writes a row, never passwords/tokens, six-year retention.
 - **Indexes:** every org-owned table has `orgId` + `by_orgId`. Names include every field (`by_orgId_and_userId`). `.withIndex()`, never `.filter()` on a full table. Bound every list.
@@ -601,7 +601,7 @@ Header: page title + home switcher.
 | UI | React 19, Tailwind v4, shadcn/ui on Base UI (base-nova), lucide-react, Plus Jakarta Sans |
 | Backend | Convex — **read `convex/_generated/ai/guidelines.md`** |
 | Auth | Convex Auth (Password, Google) |
-| Planned | Resend (Step 4), Luxon + convex-helpers + convex-test + Vitest (Step 3) |
+| Planned | Resend (Step 4), convex-helpers + convex-test + Vitest (Step 3) |
 | Package manager | bun |
 | Convex dev deployment | `unique-bandicoot-232` |
 
@@ -747,6 +747,28 @@ convex/  orgs  homes  members  invites  platform  shifts  shiftRequests  availab
 | Dec 20, 2026 | Accepted risk: Google sign-in from an invite puts `redirectTo=/invite/<token>` in the Convex `/api/auth/signin/google` URL and a redirectTo cookie (may appear in Convex request logs); a token alone can't join |
 | Dec 20, 2026 | Wrong-state member transitions (setRole, deactivate, reactivate, setPrimaryHome on a deactivated member) return `CONFLICT`; `members.list` omits `userId` (`isSelf` covers "You") |
 | Dec 20, 2026 | Admins may set a staff member to "No primary home" from the Team page (consistent with demote-without-home); the UI shows a hint |
+| Dec 21, 2026 | Step 6 zone math: small dependency-free `Intl.DateTimeFormat` helper (no Luxon, no Temporal — Temporal is absent in convex-test/Node 22); research vectors become `localTime` tests |
+| Dec 21, 2026 | Week start day is an org setting, default Sunday (match Precious AFC's pay period) |
+| Dec 21, 2026 | Edits to a published shift go live immediately, with a "notify staff?" checkbox (no held "unpublished changes" state in v1) |
+| Dec 21, 2026 | Nonexistent local times (spring-forward gap) → `VALIDATION`; repeated hour (fall-back) resolves to the first occurrence |
+| Dec 21, 2026 | Maximum shift length **7 days** for now (Baba; supersedes the 24 h default) — bounds the overlap look-back; live-in / multi-day stays are one shift |
+| Dec 21, 2026 | Open-shift claims need admin approval by default |
+| Dec 21, 2026 | 6c ships claim and drop first; swaps only if time allows |
+| Dec 21, 2026 | Copy-week conflicts become open draft shifts; never silently overwrite |
+| Dec 21, 2026 | Email: publish digest per affected staff + edits/removals to published shifts starting within 7 days; everything else in-app (`notifications` table); web push later; no PHI in email |
+| Dec 21, 2026 | Cross-org double-booking of one person is ignored in v1 |
+| Dec 21, 2026 | `users.current` returns the caller's own `userId`, used only as a client-side device-storage key (never sent back as an argument); `members.list` still omits it |
+| Dec 21, 2026 | Org picker: one org → straight there; several → last org on this device (per person) if still a membership, else the picker; a last org that isn't approved routes to its own status screen; "Switch organization" → `/?pick=1` |
+| Dec 21, 2026 | `/onboarding/home?org=<slug>` validated against approved admin memberships; falls back to the single qualifying org only when no slug is given |
+| Dec 21, 2026 | **Product rule (all features):** easy and convincing by default — fewest fields/decisions, sensible defaults — with the complex case still possible behind progressive disclosure ("More options"); never remove the advanced path |
+| Dec 21, 2026 | Suspended last org still routes to its own status screen (with Switch organization) |
+| Dec 21, 2026 | Copy last week into a non-empty week: warn with the count, then copy; clashing copies become open drafts |
+| Dec 21, 2026 | A copied shift landing on a spring-forward gap time becomes an open draft reported as "needs a new time" |
+| Dec 21, 2026 | Staff see coworkers' published shifts at the home they're viewing only; open shifts at every home in the org, labelled by home |
+| Dec 21, 2026 | Deactivating a member turns their future shifts into open shifts (reported, audited) |
+| Dec 21, 2026 | Archiving a home is blocked while it has future shifts |
+| Dec 21, 2026 | Admins may edit/delete started or past shifts (audited); staff can't claim/drop once a shift starts |
+| Dec 21, 2026 | Shift notes carry a "no resident information" hint and are never included in emails |
 | Dec 12, 2026 | Org status machine: pending→approved/rejected · rejected→approved (platform) · rejected→pending (org admin `resubmit`) · approved→suspended · suspended→approved (`reinstate`); everything else `CONFLICT` |
 
 ---
@@ -792,7 +814,7 @@ Findings from reviews, parked under the step that fixes them.
 - [ ] Account linking: password + Google with the same email = two users. Solved by email verification before invites.
 - [x] **Skeleton hangs if client auth is lost** (refresh token expires/revoked with tab open): in `CurrentOrgProvider`, when `useConvexAuth()` is not loading and not authenticated → `router.replace("/auth")`. Do with the `redirectTo` work below.
 - [x] `team.list` must be an `adminQuery` — `AdminOnly` is UI only, never the guard *(done in 5.2 backend)*
-- [ ] `/onboarding/home` picks the *first* approved admin org — once a user can admin two orgs, pass `?org=<slug>` and validate it against memberships
+- [x] `/onboarding/home` picks the *first* approved admin org — once a user can admin two orgs, pass `?org=<slug>` and validate it against memberships *(done in 5.3)*
 - [x] **Deep links lost at sign-in:** proxy sends to `/auth`, sign-in goes to `/`, so `/invite/[token]` would lose the token. Proxy adds `?redirectTo=<path>`; sign-in follows it **only** for relative paths starting with `/` and not `//` (no open redirect).
 - [ ] Sign-up errors: `convex/auth.ts` throws plain-string `ConvexError`s for name/password checks (no `code`/`field`) → move to `appError` with `field` so the sign-up form highlights fields (deferred by Baba, Dec 20)
 - [x] 5.1: proxy matcher skips any path containing a dot → invite tokens are base64url (no `.`); make `/invite/[token]` a public route (research §5.2.6)
@@ -835,6 +857,7 @@ Findings from reviews, parked under the step that fixes them.
 
 Newest first. One or two lines per session.
 
+- **Dec 21, 2026** — 5.3 org picker built (`/` routing + picker, last org per person per device via shared `device-storage`, Switch organization in the account menu, `/onboarding/home?org=`); `users.current` returns `userId`. Reviewed APPROVE WITH CHANGES; all fixes applied; committed. **Step 5 ✅.** Step 6 Phase 0: research (`docs/step-6-phase0-research.md`), Baba's defaults logged (max shift length 7 days), domain model drafted, grilling round 1 asked.
 - **Dec 20, 2026** — 5.2 team management: `members.list/setRole/deactivate/reactivate`, last-admin guard (OCC reasoning + three-admin `take(2)` test), reactivate revokes that email's pending invites, `orgs.myEndedMemberships`; Team page Active/Deactivated tabs, row actions, self-action redirects (no error flash, verified against Convex client), access-ended screen at `/`. Backend and UI each reviewed APPROVE WITH CHANGES, all fixes applied. 414 tests. Committed.
 - **Dec 20, 2026** — 5.1 invites: backend (invites table, `invites.*`, `inviteLinks.preview`/`accept`, rate limits, audit) reviewed twice + fixed; UI (Team invites, `/invite/[token]`, sign-up mask hint) reviewed — APPROVE WITH CHANGES, all fixes applied (live-list Resend, "Go to Dash", `pickInviteView` + tests, shared token pattern). Google sign-in refused for unverified emails. 355 tests. Committed.
 - **Dec 20, 2026** — 5.0 auth hardening built: `@convex-dev/auth` 0.0.100 (bug A/B regression tests), OTP verify + reset (8 digits, 15 min), lowercase emails, Google `email_verified`, Resend component + rate limiter (`authCodeRequest` 5/h, `authEmail` 10/h, global 100/h), hourly email cleanup, `RATE_LIMITED`, dev-only code logging; UI: code step, forgot password, `redirectTo` + `safeRedirect`, session-ended redirect. senior-architect APPROVE WITH CHANGES on backend, all fixes applied. 237 tests. UI not yet reviewed or clicked through.

@@ -62,6 +62,32 @@ _Avoid_: Bare "pending" (say "pending invite"), "cancelled", "used"
 An email address its User has proven they control. Only a Verified Email can accept an Invite.
 _Avoid_: Confirmed email, validated email
 
+## Scheduling
+
+**Shift**:
+A block of time someone works at one Home, from a start to an end. It belongs to the calendar day (in that Home's time zone) on which it starts, even when it runs past midnight.
+_Avoid_: slot, AM/PM/overnight as types
+
+**Open Shift**:
+A Shift with nobody assigned yet. Staff can ask to take it.
+_Avoid_: unassigned shift, empty shift
+
+**Draft Shift**:
+A Shift only Admins can see, still being planned.
+_Avoid_: unpublished shift, pending shift
+
+**Published Shift**:
+A Shift Staff can see. Changes to it reach Staff right away.
+_Avoid_: live shift, posted shift
+
+**Shift Request**:
+A Staff member asking to take an Open Shift (a claim) or to give up their own Shift (a drop). An Admin approves or denies it. Always say "pending request", never bare "pending".
+_Avoid_: swap (not offered yet), bid
+
+**Week Start**:
+The day of the week an Org's schedule week begins, set once for the whole Org.
+_Avoid_: pay week (that's Step 9's pay period)
+
 ## Records
 
 **Audit Log**:

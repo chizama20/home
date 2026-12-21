@@ -23,7 +23,7 @@ Progress Note) and incident reports (LARA BCAL-4607).
 | 2 | App shell (rail, header, mobile tab bar, dark mode) | ✅ Done |
 | 3 | Homes, audit log, full access layer | ✅ Done |
 | 4 | Org approval + pending screen | ✅ Done |
-| 5 | Team and invites | 🔨 In progress (5.0 auth hardening, 5.1 invites, 5.2 team management done) |
+| 5 | Team and invites | ✅ Done |
 | 6a–c | Shifts: week grid, publish/notify, open shifts and requests | ⬜ |
 | 7 | Availability and time off | ⬜ |
 | 8 | Time clock | ⬜ |
@@ -32,7 +32,7 @@ Progress Note) and incident reports (LARA BCAL-4607).
 | 11 | Daily logs (DWIHN Daily Progress Note) | ⬜ |
 | 12 | Incident reports (BCAL-4607) | ⬜ |
 
-Typecheck, lint, build and 414 tests all pass.
+Typecheck, lint, build and 432 tests all pass.
 
 ---
 
