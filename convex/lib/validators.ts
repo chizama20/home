@@ -37,3 +37,9 @@ export const orgReviewStateValidator = v.object({
   status: orgStatusValidator,
   reviewNote: v.optional(v.string()),
 });
+
+// "draft" until published (Step 6b); staff never see drafts.
+export const shiftStatusValidator = v.union(
+  v.literal("draft"),
+  v.literal("published"),
+);

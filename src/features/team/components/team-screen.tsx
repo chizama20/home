@@ -17,7 +17,7 @@ import { useCurrentOrg } from "@/features/orgs/components/current-org-provider";
 import { orgPath } from "@/features/orgs/sections";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { useMembers, type Member, type MemberStatus } from "../api/use-members";
-import { memberName, pendingInviteFor } from "../lib/member-copy";
+import { deactivatedNotice, memberName, pendingInviteFor } from "../lib/member-copy";
 import { memberChangeFollowUp, type MemberChange } from "../lib/member-follow-up";
 import { ChangeRoleDialog } from "./change-role-dialog";
 import { DeactivateMemberDialog } from "./deactivate-member-dialog";
@@ -304,8 +304,8 @@ export const TeamScreen = () => {
           member={target}
           open={actionOpen}
           onOpenChange={setActionOpen}
-          onDeactivated={() =>
-            onMemberChanged(target, { kind: "deactivate" }, `${memberName(target)} deactivated.`)
+          onDeactivated={(opened) =>
+            onMemberChanged(target, { kind: "deactivate" }, deactivatedNotice(target, opened))
           }
           finalFocus={actionFinalFocus}
         />

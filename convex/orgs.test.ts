@@ -184,6 +184,7 @@ describe("orgs.resolveSlug", () => {
       name: "Org A",
       role: "admin",
       memberId: admin.memberId,
+      weekStartDay: 0,
     });
   });
 
@@ -203,6 +204,7 @@ describe("orgs.resolveSlug", () => {
       name: "Org A",
       role: "staff",
       memberId: staffA.memberId,
+      weekStartDay: 0,
       primaryHomeId: orgA.homeId,
     });
     // The admin has no primary home: the field is absent, and staff's
@@ -216,6 +218,7 @@ describe("orgs.resolveSlug", () => {
       name: "Org A",
       role: "admin",
       memberId: orgA.admin.memberId,
+      weekStartDay: 0,
     });
     expect(forAdmin).not.toHaveProperty("primaryHomeId");
   });
@@ -511,6 +514,7 @@ describe("orgs.resubmit", () => {
       name: "Org A",
       role: "admin",
       memberId: admin.memberId,
+      weekStartDay: 0,
     });
   });
 

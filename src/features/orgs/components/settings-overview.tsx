@@ -6,13 +6,14 @@ import { ChevronRightIcon } from "lucide-react";
 import { SectionEmpty } from "@/components/shell/section-empty";
 import { SUB_PAGES, subPagePath, type SubPage } from "../sections";
 import { useCurrentOrg } from "./current-org-provider";
+import { WeekStartSetting } from "./week-start-setting";
 
 const ADMIN_PAGES: readonly { page: SubPage; description: string }[] = [
   { page: "homes", description: "Names, time zones and addresses" },
 ];
 
-// The Settings landing page: admins pick an area; staff get their profile
-// here in a later step.
+// The Settings landing page: admins pick an area and set org-wide options
+// (the schedule's week start); staff get their profile here in a later step.
 export const SettingsOverview = () => {
   const { role, slug } = useCurrentOrg();
 
@@ -27,7 +28,7 @@ export const SettingsOverview = () => {
   }
 
   return (
-    <div className="max-w-3xl space-y-3">
+    <div className="max-w-3xl space-y-6">
       <nav aria-label="Settings">
         <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
           {ADMIN_PAGES.map(({ page, description }) => (
@@ -48,6 +49,14 @@ export const SettingsOverview = () => {
           ))}
         </ul>
       </nav>
+      <section aria-labelledby="schedule-settings-heading" className="space-y-2">
+        <h2 id="schedule-settings-heading" className="text-sm font-medium">
+          Schedule
+        </h2>
+        <div className="rounded-lg border border-border bg-card">
+          <WeekStartSetting />
+        </div>
+      </section>
       <p className="text-xs text-muted-foreground">
         To change the theme, open your account menu.
       </p>

@@ -64,7 +64,7 @@ Rules:
 | orgId | Id<orgs> | tenancy |
 | homeId | Id<homes> | must be an active home of the org on create |
 | memberId? | Id<members> | unset = open shift; must be an active member of the org when set |
-| startsAt, endsAt | number | UTC ms; `0 < endsAt − startsAt ≤ 7 days` (Baba, Dec 21) |
+| startsAt, endsAt | number | UTC ms; `endsAt > startsAt` and ends no later than the same wall time 4 local days later (Baba, Dec 21; supersedes 7 days) |
 | status | "draft" \| "published" | 6a creates drafts only |
 | publishedAt? | number | set on publish |
 | note? | string | ≤ 500 chars; **no resident information** (staff-visible, may be emailed in 6b — the email shows time and home only) |
@@ -112,10 +112,11 @@ No "unpublish" in v1 (delete or edit instead). Started shifts (`startsAt ≤ now
 ## 5. Function specs (summary)
 
 **6a — `convex/shifts.ts`**
-- `listWeek` (adminQuery) `{ orgId, homeId, weekStartDate }` → `{ days: string[7], members: [...], shifts: [...] }` — one `by_homeId_and_startsAt` range; members = active members (primary home first, then others with shifts that week).
-- `create` / `update` (adminMutation) — `{ homeId, memberId?, date, startTime, endTime, note? }` in home wall time; end ≤ start means next day; validate duration (≤ 7 days) and gap times; end date is explicit when a shift spans more than one night; overlap check → `CONFLICT` (field `memberId`).
+- `listWeek` (orgQuery) `{ orgId, homeId, date }` (any day of the week) → `{ weekStartDate, days[7], timezone, members, shifts, continuing, truncated }` — `shifts` start in the week, `continuing` started up to 5 days earlier and run into it; staff get published only. Admin rows: this home's active primary members, then active members with no primary home, then anyone else on a shift (*as built after the 6a review*).
+- `create` / `update` (adminMutation) — `{ homeId, memberId?, date, startTime, endTime, note? }` in home wall time; end ≤ start means next day; validate duration (≤ 4 days, wall-time rule) and gap times; end date is explicit when a shift spans more than one night; overlap check → `CONFLICT` (field `memberId`).
 - `remove` (adminMutation).
-- `copyWeek` (adminMutation) `{ homeId, fromWeekStartDate }` → `{ copied, openedBecauseConflict, openedBecauseInactive }` — drafts, wall time +7 local days, avoid-conflicts policy; refuses if the target week already has shifts from a previous copy? → see §9 Q1.
+- `copyWeekPreview` (adminQuery) `{ homeId, fromDate }` → `{ fromWeekStartDate, toWeekStartDate, sourceCount, targetCount }`.
+- `copyWeek` (adminMutation) `{ homeId, fromDate, expectedTargetCount }` → `{ copied, openedDueToClash, needsNewTime, openedInactive }` — drafts, wall time +7 local days; `CONFLICT` if the target count changed since the preview (stops double-clicks); 500-shift cap per home-week.
 - `orgs.setWeekStartDay` (adminMutation).
 
 **6b** — `shifts.publishWeek` (adminMutation `{ homeId, weekStartDate }` → `{ published, notified }`), `shifts.mine` (orgQuery, published only, bounded range), `notifications.list` / `markRead` / `unreadCount` (orgQuery/orgMutation), email digest via the existing Resend helper, idempotency key `publish:<homeId>:<weekStartDate>:<publishedAt>:<memberId>`.
@@ -143,7 +144,7 @@ Cross-org ids → `NOT_FOUND` (ADR 0001). Staff never see drafts, `createdBy`, o
 
 ## 7. Invariants
 
-1. `0 < endsAt − startsAt ≤ 7 days` for every shift (`MAX_SHIFT_MS`, also the overlap look-back).
+1. Every shift ends after it starts and no later than the same wall time 4 local days later; overlap and continuing-shift look-back is 5 days.
 2. No member has two overlapping shifts in the org (drafts included), enforced in every write that sets `memberId` or times.
 3. A shift's `homeId` and `memberId` belong to its `orgId`.
 4. Staff queries never return drafts.
@@ -162,7 +163,7 @@ Cross-org ids → `NOT_FOUND` (ADR 0001). Staff never see drafts, `createdBy`, o
 5. **Home archived** with future shifts → see §9 Q6.
 6. **Primary home vs other homes:** an admin assigns staff to a home that isn't their primary home — allowed (overlap check spans homes).
 7. **Week start changed** mid-schedule: grid simply regroups; no data changes.
-8. **Multi-day shifts** (up to 7 days, e.g. live-in stays): a shift still belongs to its start day; the week grid draws it as a bar continuing across the following days (and into next week's grid). The overlap look-back is 7 days, still a small bounded read per member.
+8. **Multi-day shifts** (up to 4 days, e.g. live-in stays): a shift still belongs to its start day; the week grid shows its chip on the start day and an "All day" / "Until 7a" marker on each later day, including a "From last week" marker at the start of next week's grid. The overlap look-back is 5 days, still a small bounded read per member.
 9. **Two admins edit the same shift:** last write wins per field set; both audited (OCC serializes).
 
 ---
@@ -182,7 +183,7 @@ Resolved Dec 21, 2026 (Baba: defaults for all):
 ## 9a. Simple-first design (Baba's product rule, Dec 21)
 
 Every screen defaults to the common case; the rare case is one click away, never removed.
-- **Add a shift:** click a cell (person × day) → dialog prefilled with that person and day; just start and end time (end earlier than start = ends next morning, shown as "ends Tue 7:00 AM"). **More options:** end date (multi-day, up to 7 days), note, leave it open.
+- **Add a shift:** click a cell (person × day) → dialog prefilled with that person and day; just start and end time (end earlier than start = ends next morning, shown as "ends Tue 7:00 AM"). **More options:** end date (multi-day, up to 4 days), note, leave it open.
 - **Week grid:** one home, this week, opens on today. Prev/next week and a "Today" button. Open shifts sit in their own row at the top.
 - **Copy last week:** one button, one confirm showing what will happen ("21 shifts will be copied as drafts"); conflicts handled automatically and summarised afterwards.
 - **Publish (6b):** one "Publish week" button showing the draft count; email to affected staff happens automatically.

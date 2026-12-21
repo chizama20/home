@@ -47,6 +47,13 @@ const ERROR_FIELDS: Record<AppErrorField, true> = {
   email: true,
   firstName: true,
   primaryHomeId: true,
+  homeId: true,
+  memberId: true,
+  date: true,
+  startTime: true,
+  endTime: true,
+  endDate: true,
+  weekStartDay: true,
 };
 
 function isErrorCode(value: unknown): value is AppErrorCode {

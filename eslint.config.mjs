@@ -58,6 +58,29 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  // Temporal exists in the Convex cloud runtime but not in convex-test
+  // (Node 22 edge VM) or every browser, so code using it passes review and
+  // crashes elsewhere. Zone math goes through convex/lib/localTime.ts.
+  {
+    files: ["convex/**/*.ts", "src/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-globals": [
+        "error",
+        {
+          name: "Temporal",
+          message: "Use convex/lib/localTime.ts (Temporal is missing in convex-test)",
+        },
+      ],
+      "no-restricted-properties": [
+        "error",
+        ...["globalThis", "window", "self"].map((object) => ({
+          object,
+          property: "Temporal",
+          message: "Use convex/lib/localTime.ts (Temporal is missing in convex-test)",
+        })),
+      ],
+    },
+  },
   // Allow-list: the access layer itself, plus pre-org, auth and invite-link
   // entry points (convex/inviteLinks.ts: preview is public and accept runs
   // before the caller is a member; convex/invites.ts stays wrapper-only).

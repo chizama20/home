@@ -1,19 +1,17 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 
 import { navItem } from "@/components/shell/nav-items";
-import { SectionEmpty } from "@/components/shell/section-empty";
+import { ShiftsLoading, ShiftsScreen } from "@/features/shifts/components/shifts-screen";
 
 export const metadata: Metadata = { title: navItem("shifts").label };
 
+// The week lives in ?week= (read with useSearchParams), hence the Suspense
+// boundary.
 export default function ShiftsPage() {
   return (
-    <SectionEmpty
-      section="shifts"
-      title="No shifts yet"
-      description={{
-        admin: "Build each week's schedule here, then publish it to your team.",
-        staff: "Your upcoming shifts and open shifts you can pick up will show here.",
-      }}
-    />
+    <Suspense fallback={<ShiftsLoading />}>
+      <ShiftsScreen />
+    </Suspense>
   );
 }

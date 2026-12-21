@@ -6,9 +6,10 @@ import { v } from "convex/values";
 // can't apply. Each handler still starts with requireUser.
 // eslint-disable-next-line no-restricted-imports
 import { mutation, query } from "./_generated/server";
-import { getActiveMember, requireUser } from "./lib/access";
+import { adminMutation, getActiveMember, requireUser } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { appError } from "./lib/errors";
+import { isWeekStartDay } from "./lib/localTime";
 import { normalizeSlug, validateOrgName, validateSlug } from "./lib/slug";
 import { memberRoleValidator, orgStatusValidator } from "./lib/validators";
 
@@ -220,8 +221,9 @@ export const myEndedMemberships = query({
 // and resubmit); suspension notes are never exposed. Org functions still
 // throw ORG_INACTIVE via requireMember.
 // The active variant also carries the caller's own memberId and
-// primaryHomeId (the home switcher's default). primaryHomeId may point at a
-// since-archived home; the client falls back when it isn't in homes.list.
+// primaryHomeId (the home switcher's default), and the org's weekStartDay.
+// primaryHomeId may point at a since-archived home; the client falls back
+// when it isn't in homes.list.
 // Never null for an org myMemberships lists (both require an active
 // membership in an existing org), so `/` and `/[orgSlug]` can't loop.
 export const resolveSlug = query({
@@ -235,6 +237,8 @@ export const resolveSlug = query({
       role: memberRoleValidator,
       memberId: v.id("members"),
       primaryHomeId: v.optional(v.id("homes")),
+      // The org's week start, 0 (Sunday) to 6 (Saturday); defaults to 0.
+      weekStartDay: v.number(),
     }),
     v.object({
       kind: v.literal("inactive"),
@@ -277,9 +281,38 @@ export const resolveSlug = query({
       name: org.name,
       role: member.role,
       memberId: member._id,
+      weekStartDay: org.weekStartDay ?? 0,
       ...(member.primaryHomeId === undefined
         ? {}
         : { primaryHomeId: member.primaryHomeId }),
     };
+  },
+});
+
+// Sets the day the org's schedule week begins: 0 (Sunday) to 6 (Saturday).
+// Admin only. Existing shifts don't change; week views regroup. Unchanged:
+// no write, no audit row.
+export const setWeekStartDay = adminMutation({
+  args: { weekStartDay: v.number() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    if (!isWeekStartDay(args.weekStartDay)) {
+      throw appError(
+        "VALIDATION",
+        "Choose a day from Sunday to Saturday",
+        "weekStartDay",
+      );
+    }
+    const current = ctx.org.weekStartDay ?? 0;
+    if (args.weekStartDay === current) return null;
+    await ctx.db.patch("orgs", ctx.orgId, { weekStartDay: args.weekStartDay });
+    await writeAudit(ctx, {
+      action: "orgs.setWeekStartDay",
+      table: "orgs",
+      docId: ctx.orgId,
+      before: { weekStartDay: current },
+      after: { weekStartDay: args.weekStartDay },
+    });
+    return null;
   },
 });

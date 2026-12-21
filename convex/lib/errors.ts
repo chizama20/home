@@ -26,7 +26,15 @@ export type AppErrorField =
   | "note"
   | "email"
   | "firstName"
-  | "primaryHomeId";
+  | "primaryHomeId"
+  // Shift form (Step 6a) and the org's week start setting.
+  | "homeId"
+  | "memberId"
+  | "date"
+  | "startTime"
+  | "endTime"
+  | "endDate"
+  | "weekStartDay";
 
 export type AppErrorData = {
   code: AppErrorCode;

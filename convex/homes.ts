@@ -5,6 +5,7 @@ import { adminMutation, getOwned, orgQuery } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { appError } from "./lib/errors";
 import { validateHomeAddress, validateHomeName } from "./lib/homeRules";
+import { assertNoUpcomingShifts } from "./lib/shifts";
 import { canonicalizeTimezone } from "./lib/timezones";
 
 // An org has a handful of homes; create enforces this cap, so every scan of
@@ -206,7 +207,9 @@ export const update = adminMutation({
   },
 });
 
-// Soft-deletes a home. An org always keeps at least one active home.
+// Soft-deletes a home. An org always keeps at least one active home, and a
+// home with a shift that hasn't ended can't be archived (CONFLICT; PLAN.md
+// §11, Dec 21).
 export const archive = adminMutation({
   args: { homeId: v.id("homes") },
   returns: v.null(),
@@ -219,7 +222,9 @@ export const archive = adminMutation({
     if (activeHomes.length < 2) {
       throw appError("CONFLICT", "You can't archive your last home");
     }
-    await ctx.db.patch("homes", home._id, { archivedAt: Date.now() });
+    const now = Date.now();
+    await assertNoUpcomingShifts(ctx, home._id, now);
+    await ctx.db.patch("homes", home._id, { archivedAt: now });
     await writeAudit(ctx, {
       action: "homes.archive",
       table: "homes",

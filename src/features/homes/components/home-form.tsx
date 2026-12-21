@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { TriangleAlertIcon } from "lucide-react";
 
 import { FormAlert } from "@/components/form-alert";
 import { Button } from "@/components/ui/button";
@@ -79,6 +80,13 @@ export const HomeForm = ({
   const timezoneMessage = messageFor("timezone", null, false);
   const addressMessage = messageFor("address", addressError, true);
   const formMessage = serverError?.field === "form" ? serverError.message : null;
+  // Editing a home's zone keeps its shifts at the same instants, so their
+  // wall times change (PLAN.md §11, Dec 21). Say so before saving.
+  const timezoneChanged = initialValues !== undefined && timezone !== initialValues.timezone;
+  const timezoneDescribedBy =
+    [timezoneMessage && "home-timezone-error", timezoneChanged && "home-timezone-warning", "home-timezone-hint"]
+      .filter(Boolean)
+      .join(" ");
 
   // Focus after the inputs re-enable, not inside the rejected promise.
   // nameRef is a ref object from this form or its dialog, so it never changes
@@ -186,9 +194,7 @@ export const HomeForm = ({
           }}
           disabled={disabled}
           aria-invalid={timezoneMessage !== null}
-          aria-describedby={
-            timezoneMessage ? "home-timezone-error home-timezone-hint" : "home-timezone-hint"
-          }
+          aria-describedby={timezoneDescribedBy}
         >
           {timezoneOptionsFor(timezone).map((option) => (
             <NativeSelectOption key={option.value} value={option.value}>
@@ -199,6 +205,13 @@ export const HomeForm = ({
         {timezoneMessage && (
           <p id="home-timezone-error" className="text-xs text-destructive">
             {timezoneMessage}
+          </p>
+        )}
+        {timezoneChanged && (
+          <p id="home-timezone-warning" className="flex items-start gap-1.5 text-xs text-warning">
+            <TriangleAlertIcon aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+            Existing shifts stay at the same moment, so their times will show differently in the
+            new zone.
           </p>
         )}
         <p id="home-timezone-hint" className="text-xs text-muted-foreground">

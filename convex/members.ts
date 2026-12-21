@@ -1,11 +1,17 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { QueryCtx } from "./_generated/server";
+import { internal } from "./_generated/api";
+// internalMutation only for openShiftsOfDeactivated, the scheduled
+// continuation of deactivate: not client-callable, no caller identity to
+// check, and it re-reads the member's org and status itself.
+// eslint-disable-next-line no-restricted-imports
+import { internalMutation, type QueryCtx } from "./_generated/server";
 import { adminMutation, adminQuery, getOwned } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { normalizeEmail } from "./lib/emailAddress";
 import { appError } from "./lib/errors";
 import { revokeInvite } from "./lib/invites";
+import { openUpcomingShiftsOf } from "./lib/shifts";
 import { memberRoleValidator, memberStatusValidator } from "./lib/validators";
 
 // Members the Team page lists per tab (PLAN.md §11, Dec 20: capped at 500;
@@ -164,10 +170,15 @@ export const setRole = adminMutation({
 // refuses deactivated members on their next call, and reactive queries
 // re-run. Keeps role and primary home for a later reactivate. Admin only;
 // an admin may deactivate themselves while another active admin exists.
-// Invites they sent stay valid (PLAN.md §11, Dec 20).
+// Invites they sent stay valid (PLAN.md §11, Dec 20). Their shifts that
+// haven't started become open shifts, each audited (PLAN.md §11, Dec 21).
+// Never refused for schedule size: the first OPEN_SHIFTS_BATCH are opened
+// here and `openedShifts` says how many; `more: true` means the rest are
+// being opened in scheduled batches right after (openShiftsOfDeactivated),
+// so the UI can say "and more being opened".
 export const deactivate = adminMutation({
   args: { memberId: v.id("members") },
-  returns: v.null(),
+  returns: v.object({ openedShifts: v.number(), more: v.boolean() }),
   handler: async (ctx, args) => {
     const target = await getOwnedMemberWithStatus(
       ctx,
@@ -184,6 +195,42 @@ export const deactivate = adminMutation({
       before: { role: target.role, status: target.status },
       after: { role: target.role, status: "deactivated" },
     });
+    const since = Date.now();
+    const { opened, more } = await openUpcomingShiftsOf(ctx, target._id, since);
+    if (more) {
+      await ctx.scheduler.runAfter(0, internal.members.openShiftsOfDeactivated, {
+        orgId: ctx.orgId,
+        memberId: target._id,
+        actorId: ctx.member._id,
+        since,
+      });
+    }
+    return { openedShifts: opened, more };
+  },
+});
+
+// Continues members.deactivate: opens the next batch of the member's shifts
+// starting after `since` (the deactivation), audited as `actorId` (the admin
+// who deactivated), and schedules itself again while more remain. Stops if
+// the member was reactivated meanwhile: their remaining shifts stay theirs.
+export const openShiftsOfDeactivated = internalMutation({
+  args: {
+    orgId: v.id("orgs"),
+    memberId: v.id("members"),
+    actorId: v.id("members"),
+    since: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const member = await ctx.db.get("members", args.memberId);
+    if (member === null || member.orgId !== args.orgId || member.status !== "deactivated") {
+      return null;
+    }
+    const auditCtx = { ...ctx, orgId: args.orgId, member: { _id: args.actorId } };
+    const { more } = await openUpcomingShiftsOf(auditCtx, member._id, args.since);
+    if (more) {
+      await ctx.scheduler.runAfter(0, internal.members.openShiftsOfDeactivated, args);
+    }
     return null;
   },
 });

@@ -4,6 +4,7 @@ import type { MutationCtx } from "../_generated/server";
 export type AuditAction =
   | "orgs.create"
   | "orgs.resubmit"
+  | "orgs.setWeekStartDay"
   | "homes.create"
   | "homes.update"
   | "homes.archive"
@@ -14,7 +15,11 @@ export type AuditAction =
   | "invites.create"
   | "invites.resend"
   | "invites.revoke"
-  | "invites.accept";
+  | "invites.accept"
+  | "shifts.create"
+  | "shifts.update"
+  | "shifts.remove"
+  | "shifts.copyWeek";
 
 // The only writer of auditLog (PLAN.md §6). Rows are append-only: nothing
 // patches, replaces or deletes them. Never pass passwords, tokens or token

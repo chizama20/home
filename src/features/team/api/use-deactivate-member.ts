@@ -6,8 +6,9 @@ import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 
 // Ends a member's access to the org right away (admins only; the server
-// checks and refuses the last admin). Rethrows server errors for the caller
-// to map.
+// checks and refuses the last admin). Resolves with how many of their
+// upcoming shifts became open shifts (`more`: the rest are being opened in
+// the background). Rethrows server errors for the caller to map.
 export const useDeactivateMember = () => {
   const { orgId } = useCurrentOrg();
   const mutation = useMutation(api.members.deactivate);
@@ -17,7 +18,7 @@ export const useDeactivateMember = () => {
     async (memberId: Id<"members">) => {
       setIsPending(true);
       try {
-        await mutation({ orgId, memberId });
+        return await mutation({ orgId, memberId });
       } finally {
         setIsPending(false);
       }

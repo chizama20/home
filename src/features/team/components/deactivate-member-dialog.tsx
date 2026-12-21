@@ -17,15 +17,16 @@ import { useCurrentOrg } from "@/features/orgs/components/current-org-provider";
 import { getErrorMessage } from "@/lib/errors";
 import type { Member } from "../api/use-members";
 import { useDeactivateMember } from "../api/use-deactivate-member";
-import { memberName } from "../lib/member-copy";
+import { memberName, type OpenedShifts } from "../lib/member-copy";
 
 interface DeactivateMemberDialogProps {
   member: Member;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  // Called just before the dialog closes on success, so `finalFocus` can
-  // already tell a deactivate from a cancel.
-  onDeactivated: () => void;
+  // Called with how many upcoming shifts became open shifts, just before the
+  // dialog closes on success, so `finalFocus` can already tell a deactivate
+  // from a cancel.
+  onDeactivated: (opened: OpenedShifts) => void;
   // Where focus goes when the dialog closes (Base UI AlertDialog.Popup).
   finalFocus?: ComponentProps<typeof AlertDialogContent>["finalFocus"];
 }
@@ -53,8 +54,8 @@ export const DeactivateMemberDialog = ({
   const onConfirm = () => {
     setError(null);
     deactivateMember(member._id)
-      .then(() => {
-        onDeactivated();
+      .then((opened) => {
+        onDeactivated(opened);
         onOpenChange(false);
       })
       .catch((err: unknown) =>
@@ -71,8 +72,8 @@ export const DeactivateMemberDialog = ({
           </AlertDialogTitle>
           <AlertDialogDescription className="break-words">
             {member.isSelf
-              ? `You'll lose access to ${orgName} right away. Another admin can reactivate you.`
-              : `They'll lose access to ${orgName} right away. Their history is kept, and you can reactivate them from the Deactivated tab.`}
+              ? `You'll lose access to ${orgName} right away. Your upcoming shifts become open shifts. Another admin can reactivate you.`
+              : `They'll lose access to ${orgName} right away. Their upcoming shifts become open shifts. Their history is kept, and you can reactivate them from the Deactivated tab.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error && <FormAlert>{error}</FormAlert>}

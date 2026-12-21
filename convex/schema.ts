@@ -8,6 +8,7 @@ import {
     orgReviewStateValidator,
     orgStatusValidator,
     platformAuditActionValidator,
+    shiftStatusValidator,
 } from "./lib/validators";
 
 const schema = defineSchema({
@@ -40,6 +41,9 @@ const schema = defineSchema({
         reviewedBy: v.optional(v.id("platformAdmins")),
         reviewedAt: v.optional(v.number()),
         reviewNote: v.optional(v.string()),
+        // The day the schedule week begins, 0 (Sunday) to 6 (Saturday).
+        // Missing means Sunday (Step 6a; Step 9 pay periods reuse it).
+        weekStartDay: v.optional(v.number()),
     })
         .index("by_slug", ["slug"])
         .index("by_status", ["status"]),
@@ -122,6 +126,48 @@ const schema = defineSchema({
         .index("by_tokenHash", ["tokenHash"])
         .index("by_orgId_and_status", ["orgId", "status"])
         .index("by_orgId_and_email_and_status", ["orgId", "email", "status"]),
+
+    // A block of work at one home (Step 6). Covers [startsAt, endsAt) in UTC
+    // ms and belongs to the home-local day of startsAt. Invariants, enforced
+    // in every write (convex/shifts.ts, lib/shifts.ts):
+    // - startsAt < endsAt <= the same wall time 4 local days after startsAt
+    //   (latestShiftEnd, lib/shiftRules.ts);
+    // - homeId and memberId belong to orgId;
+    // - one member's shifts never overlap, across all homes (drafts too);
+    // - archived homes and deactivated members have no shifts that haven't
+    //   started (homes.archive is refused; members.deactivate opens them).
+    shifts: defineTable({
+        orgId: v.id("orgs"),
+        homeId: v.id("homes"),
+        // Unset = open shift (nobody assigned).
+        memberId: v.optional(v.id("members")),
+        startsAt: v.number(),
+        endsAt: v.number(),
+        status: shiftStatusValidator,
+        // Set on publish (Step 6b).
+        publishedAt: v.optional(v.number()),
+        // Max 500 characters. No resident information (the form says so);
+        // never copied into audit rows or emails.
+        note: v.optional(v.string()),
+        // Set by copyWeek when the copied wall time doesn't exist in the
+        // target week (spring-forward gap). Such a shift is always an open
+        // draft holding placeholder times: the start moved forward past the
+        // gap, the source's duration kept. Any update clears it.
+        needsNewTime: v.optional(v.boolean()),
+        createdBy: v.id("members"),
+        updatedAt: v.number(),
+    })
+        // Also serves by_orgId lookups (orgId is its first field).
+        .index("by_orgId_and_startsAt", ["orgId", "startsAt"])
+        // The week grid: one home, one half-open week range.
+        .index("by_homeId_and_startsAt", ["homeId", "startsAt"])
+        // "Does this home have a shift that hasn't ended?" in one read
+        // (homes.archive). Shifts at one home may overlap, so no startsAt
+        // range can answer it with a bounded scan.
+        .index("by_homeId_and_endsAt", ["homeId", "endsAt"])
+        // Overlap checks and a member's upcoming shifts. Open shifts
+        // (memberId unset) sort together, outside every member's range.
+        .index("by_memberId_and_startsAt", ["memberId", "startsAt"]),
 
     // Append-only record of org-data changes. Written only via lib/audit.ts;
     // no code path updates or deletes rows.

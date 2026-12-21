@@ -9,10 +9,10 @@
 
 | | |
 |---|---|
-| **Current step** | **Step 6 — Shifts** · Phase 0 (research ✅, defaults logged, domain model + simple-first plan drafted; awaiting Baba's confirm) |
-| **Next action** | Baba confirms the Step 6 plan → backend-demon builds 6a (localTime + tests, shifts, week start, CRUD, overlap, copy week) → review → UI |
+| **Current step** | **Step 6 — Shifts** · 6a ✅ done; 6b publish + notify next |
+| **Next action** | 6b: backend-demon builds `publishWeek` (refuse needs-new-time), `shifts.mine`, `notifications`, publish email digest (no PHI) → review → UI |
 | **Branch** | `develop` |
-| **Last commit** | `6d9f9b9` Step 5.2 team management |
+| **Last commit** | `7c5846a` Step 5 done + Step 6 Phase 0 docs |
 | **Blocked on** | nothing |
 | **Last updated** | Dec 20, 2026 |
 
@@ -28,8 +28,8 @@
 | 3 | Homes + audit + full access layer | ✅ Done — `46f1445` (backend), `088273e` (UI) |
 | 4 | Org approval + pending screen | ✅ Done — `5a1e699` (backend), `01ad81f` (UI) |
 | 5 | Team and invites | ✅ Done — 5.0 `a364e09`/`f1aa375` · 5.1 `eefd939` · 5.2 `6d9f9b9` · 5.3 org picker · click-throughs passed (Baba, Dec 21) |
-| 6a | Shifts — model and week grid | 🔨 **Next** — Phase 0 in progress |
-| 6b | Shifts — publish and notify | ⬜ |
+| 6a | Shifts — model and week grid | ✅ Done — click-through passed (Baba, Dec 21) |
+| 6b | Shifts — publish and notify | 🔨 **Next** |
 | 6c | Shifts — open shifts and requests | ⬜ |
 | 7 | Availability and time off | ⬜ |
 | 8 | Time clock | ⬜ |
@@ -751,7 +751,7 @@ convex/  orgs  homes  members  invites  platform  shifts  shiftRequests  availab
 | Dec 21, 2026 | Week start day is an org setting, default Sunday (match Precious AFC's pay period) |
 | Dec 21, 2026 | Edits to a published shift go live immediately, with a "notify staff?" checkbox (no held "unpublished changes" state in v1) |
 | Dec 21, 2026 | Nonexistent local times (spring-forward gap) → `VALIDATION`; repeated hour (fall-back) resolves to the first occurrence |
-| Dec 21, 2026 | Maximum shift length **7 days** for now (Baba; supersedes the 24 h default) — bounds the overlap look-back; live-in / multi-day stays are one shift |
+| Dec 21, 2026 | ~~Maximum shift length 7 days~~ → superseded below by 4 days |
 | Dec 21, 2026 | Open-shift claims need admin approval by default |
 | Dec 21, 2026 | 6c ships claim and drop first; swaps only if time allows |
 | Dec 21, 2026 | Copy-week conflicts become open draft shifts; never silently overwrite |
@@ -769,6 +769,14 @@ convex/  orgs  homes  members  invites  platform  shifts  shiftRequests  availab
 | Dec 21, 2026 | Archiving a home is blocked while it has future shifts |
 | Dec 21, 2026 | Admins may edit/delete started or past shifts (audited); staff can't claim/drop once a shift starts |
 | Dec 21, 2026 | Shift notes carry a "no resident information" hint and are never included in emails |
+| Dec 21, 2026 | Maximum shift length **4 days** (Baba, 6a review; supersedes 7 days) — measured as "ends no later than the same wall time 4 local days later", so a stay across a clock change isn't refused; overlap look-back is 5 days |
+| Dec 21, 2026 | Changing a home's time zone keeps shifts at the same instants (their wall times move), as When I Work and Sling do; the UI warns before saving |
+| Dec 21, 2026 | Admin week-grid rows: this home's active primary members, then active members with no primary home, then anyone else on a shift that week |
+| Dec 21, 2026 | Deactivation never fails on schedule size: access ends immediately, future shifts open in batches (rest via a scheduled internal mutation) |
+| Dec 21, 2026 | Admins may edit a deactivated member's past/started shift without unassigning them, as long as it doesn't move into the future |
+| Dec 21, 2026 | Copy last week: preview shows source/target counts; the copy carries the confirmed target count so a double-click or stale confirm is refused |
+| Dec 21, 2026 | Week grid: multi-day shifts are chips on their start day with "All day"/"Until 7a" markers on later days (not spanning bars); drafts are dashed; Back steps through weeks; new shifts default to 7:00 AM–3:00 PM (templates later) |
+| Dec 21, 2026 | Shift person picker offers every active member, grouped "At this home" / "Other homes" (covering from another home is normal) |
 | Dec 12, 2026 | Org status machine: pending→approved/rejected · rejected→approved (platform) · rejected→pending (org admin `resubmit`) · approved→suspended · suspended→approved (`reinstate`); everything else `CONFLICT` |
 
 ---
@@ -843,6 +851,13 @@ Findings from reviews, parked under the step that fixes them.
 
 ---
 
+**Step 6** (from the 6a reviews)
+- [ ] Week grid: roving-focus arrow-key navigation (today every cell has its own tab stop)
+- [ ] "Other homes" picker list throws to the error boundary on failure (same as Team) → inline error
+- [ ] Shift `remove` is a hard delete: Step 8 punches must refuse deleting a shift with punches, or switch to soft delete
+- [ ] `listWeek` hook keep-previous-week logic untested (edge-runtime Vitest has no hook tests) → extract to a pure function or add a DOM test env
+- [ ] 6b `publishWeek` must refuse/skip shifts that still need a new time; 6c claim approval must call `findOverlappingShift`
+
 ## 13. Later backlog
 
 **AFC:** required logs before clock-out · certifications with expiry alerts · resident-specific training · MAR with sign-off · incidents with escalation (needs Manager) · vitals, appointments, documents · resident funds ledger · safety checks, training management
@@ -858,6 +873,7 @@ Findings from reviews, parked under the step that fixes them.
 Newest first. One or two lines per session.
 
 - **Dec 21, 2026** — 5.3 org picker built (`/` routing + picker, last org per person per device via shared `device-storage`, Switch organization in the account menu, `/onboarding/home?org=`); `users.current` returns `userId`. Reviewed APPROVE WITH CHANGES; all fixes applied; committed. **Step 5 ✅.** Step 6 Phase 0: research (`docs/step-6-phase0-research.md`), Baba's defaults logged (max shift length 7 days), domain model drafted, grilling round 1 asked.
+- **Dec 21, 2026** — Step 6a: plan confirmed; `localTime` Intl helper (fuzzed vs Temporal), `shifts` table, week start setting, add/edit/delete with 4-day max (wall-time rule) and cross-home overlap check, copy last week (preview + count-guarded confirm), continuing shifts, deactivation opens future shifts in batches, archive blocked by unfinished shifts; week grid (desktop) + day list (375px), simple-first add dialog, staff read-only. Backend and UI each reviewed APPROVE WITH CHANGES; all fixes applied; 604 tests; click-through passed. **6a ✅.**
 - **Dec 20, 2026** — 5.2 team management: `members.list/setRole/deactivate/reactivate`, last-admin guard (OCC reasoning + three-admin `take(2)` test), reactivate revokes that email's pending invites, `orgs.myEndedMemberships`; Team page Active/Deactivated tabs, row actions, self-action redirects (no error flash, verified against Convex client), access-ended screen at `/`. Backend and UI each reviewed APPROVE WITH CHANGES, all fixes applied. 414 tests. Committed.
 - **Dec 20, 2026** — 5.1 invites: backend (invites table, `invites.*`, `inviteLinks.preview`/`accept`, rate limits, audit) reviewed twice + fixed; UI (Team invites, `/invite/[token]`, sign-up mask hint) reviewed — APPROVE WITH CHANGES, all fixes applied (live-list Resend, "Go to Dash", `pickInviteView` + tests, shared token pattern). Google sign-in refused for unverified emails. 355 tests. Committed.
 - **Dec 20, 2026** — 5.0 auth hardening built: `@convex-dev/auth` 0.0.100 (bug A/B regression tests), OTP verify + reset (8 digits, 15 min), lowercase emails, Google `email_verified`, Resend component + rate limiter (`authCodeRequest` 5/h, `authEmail` 10/h, global 100/h), hourly email cleanup, `RATE_LIMITED`, dev-only code logging; UI: code step, forgot password, `redirectTo` + `safeRedirect`, session-ended redirect. senior-architect APPROVE WITH CHANGES on backend, all fixes applied. 237 tests. UI not yet reviewed or clicked through.

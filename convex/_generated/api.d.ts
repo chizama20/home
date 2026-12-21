@@ -24,9 +24,13 @@ import type * as lib_homeRules from "../lib/homeRules.js";
 import type * as lib_inviteRules from "../lib/inviteRules.js";
 import type * as lib_inviteToken from "../lib/inviteToken.js";
 import type * as lib_invites from "../lib/invites.js";
+import type * as lib_localTime from "../lib/localTime.js";
 import type * as lib_platformAudit from "../lib/platformAudit.js";
 import type * as lib_platformRules from "../lib/platformRules.js";
 import type * as lib_rateLimits from "../lib/rateLimits.js";
+import type * as lib_shiftFormat from "../lib/shiftFormat.js";
+import type * as lib_shiftRules from "../lib/shiftRules.js";
+import type * as lib_shifts from "../lib/shifts.js";
 import type * as lib_slug from "../lib/slug.js";
 import type * as lib_timezones from "../lib/timezones.js";
 import type * as lib_validators from "../lib/validators.js";
@@ -34,6 +38,7 @@ import type * as members from "../members.js";
 import type * as orgs from "../orgs.js";
 import type * as passwordRequirements from "../passwordRequirements.js";
 import type * as platform from "../platform.js";
+import type * as shifts from "../shifts.js";
 import type * as users from "../users.js";
 
 import type {
@@ -59,9 +64,13 @@ declare const fullApi: ApiFromModules<{
   "lib/inviteRules": typeof lib_inviteRules;
   "lib/inviteToken": typeof lib_inviteToken;
   "lib/invites": typeof lib_invites;
+  "lib/localTime": typeof lib_localTime;
   "lib/platformAudit": typeof lib_platformAudit;
   "lib/platformRules": typeof lib_platformRules;
   "lib/rateLimits": typeof lib_rateLimits;
+  "lib/shiftFormat": typeof lib_shiftFormat;
+  "lib/shiftRules": typeof lib_shiftRules;
+  "lib/shifts": typeof lib_shifts;
   "lib/slug": typeof lib_slug;
   "lib/timezones": typeof lib_timezones;
   "lib/validators": typeof lib_validators;
@@ -69,6 +78,7 @@ declare const fullApi: ApiFromModules<{
   orgs: typeof orgs;
   passwordRequirements: typeof passwordRequirements;
   platform: typeof platform;
+  shifts: typeof shifts;
   users: typeof users;
 }>;
 
