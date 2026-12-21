@@ -1,11 +1,252 @@
 import { v } from "convex/values";
-import { adminMutation, getOwned } from "./lib/access";
+import type { Doc, Id } from "./_generated/dataModel";
+import type { QueryCtx } from "./_generated/server";
+import { adminMutation, adminQuery, getOwned } from "./lib/access";
 import { writeAudit } from "./lib/audit";
+import { normalizeEmail } from "./lib/emailAddress";
 import { appError } from "./lib/errors";
+import { revokeInvite } from "./lib/invites";
+import { memberRoleValidator, memberStatusValidator } from "./lib/validators";
+
+// Members the Team page lists per tab (PLAN.md §11, Dec 20: capped at 500;
+// paging is in Later).
+const MAX_LISTED_MEMBERS = 500;
+
+// At most one pending invite per (org, email) (invites.create); this only
+// bounds the lookup in reactivate.
+const MAX_PENDING_INVITES_PER_EMAIL = 10;
+
+const LAST_ADMIN_MESSAGE =
+  "An organization needs at least one admin. Make someone else an admin first.";
+
+type OrgCtx = QueryCtx & { orgId: Id<"orgs"> };
+
+// Last-admin protection (PLAN.md §5 rule 7): throws CONFLICT when `target`
+// is an active admin and no other active admin exists in ctx.orgId. Call it
+// in the same mutation that demotes or deactivates `target`.
+//
+// Why this holds under concurrency: Convex mutations are serializable (OCC).
+// This read records the index range [orgId, "admin", "active"] up to the
+// rows it returned in the mutation's read set. If two admins demote or
+// deactivate each other at once, each mutation's write moves a row out of
+// the range the other one read, so whichever commits second fails its OCC
+// check, is retried against the committed state, sees only one active admin
+// and throws CONFLICT. Any concurrent outcome equals some serial order, and
+// every serial step keeps at least one active admin.
+async function assertNotLastAdmin(
+  ctx: OrgCtx,
+  target: Doc<"members">,
+): Promise<void> {
+  if (target.role !== "admin" || target.status !== "active") return;
+  const admins = await ctx.db
+    .query("members")
+    .withIndex("by_orgId_and_role_and_status", (q) =>
+      q.eq("orgId", ctx.orgId).eq("role", "admin").eq("status", "active"),
+    )
+    .take(2);
+  if (!admins.some((admin) => admin._id !== target._id)) {
+    throw appError("CONFLICT", LAST_ADMIN_MESSAGE);
+  }
+}
+
+// getOwned, plus the member must be in `status` for the transition.
+async function getOwnedMemberWithStatus(
+  ctx: OrgCtx,
+  memberId: Id<"members">,
+  status: Doc<"members">["status"],
+  message: string,
+): Promise<Doc<"members">> {
+  const member = await getOwned(ctx, "members", memberId);
+  if (member.status !== status) {
+    throw appError("CONFLICT", message);
+  }
+  return member;
+}
+
+// The org's members in one status (the Team page's Active or Deactivated
+// tab), sorted by name, capped at 500; `truncated` is true when there are
+// more. Admin only (PLAN.md §12 Step 5: team.list is an adminQuery).
+export const list = adminQuery({
+  args: { status: memberStatusValidator },
+  returns: v.object({
+    members: v.array(
+      v.object({
+        _id: v.id("members"),
+        // null when the user has none (Convex Auth fields are optional).
+        name: v.union(v.string(), v.null()),
+        email: v.union(v.string(), v.null()),
+        role: memberRoleValidator,
+        status: memberStatusValidator,
+        // null when unset. archived: readers treat it as unset; reactivating
+        // a deactivated member clears it.
+        primaryHome: v.union(
+          v.null(),
+          v.object({ _id: v.id("homes"), name: v.string(), archived: v.boolean() }),
+        ),
+        // The caller's own row, so the UI can label "You".
+        isSelf: v.boolean(),
+      }),
+    ),
+    truncated: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    // One past the cap tells whether there are more. Under truncation the
+    // 500 returned are the oldest by creation (index order), then sorted by
+    // name below; the newest members are the ones left out.
+    const rows = await ctx.db
+      .query("members")
+      .withIndex("by_orgId_and_status", (q) =>
+        q.eq("orgId", ctx.orgId).eq("status", args.status),
+      )
+      .take(MAX_LISTED_MEMBERS + 1);
+    const members = rows.slice(0, MAX_LISTED_MEMBERS);
+
+    // Few distinct homes; read each once.
+    const homes = new Map<Id<"homes">, Doc<"homes"> | null>();
+    const result = [];
+    for (const member of members) {
+      const user = await ctx.db.get("users", member.userId);
+      let home: Doc<"homes"> | null = null;
+      if (member.primaryHomeId !== undefined) {
+        if (!homes.has(member.primaryHomeId)) {
+          homes.set(member.primaryHomeId, await ctx.db.get("homes", member.primaryHomeId));
+        }
+        home = homes.get(member.primaryHomeId) ?? null;
+      }
+      result.push({
+        _id: member._id,
+        name: user?.name ?? null,
+        email: user?.email ?? null,
+        role: member.role,
+        status: member.status,
+        primaryHome:
+          home === null || home.orgId !== ctx.orgId
+            ? null
+            : { _id: home._id, name: home.name, archived: home.archivedAt !== undefined },
+        isSelf: member._id === ctx.member._id,
+      });
+    }
+    result.sort((a, b) => (a.name ?? a.email ?? "").localeCompare(b.name ?? b.email ?? ""));
+    return { members: result, truncated: rows.length > MAX_LISTED_MEMBERS };
+  },
+});
+
+// Changes an active member's role. Admin only. Demoting an admin (the
+// caller included) needs another active admin. Unchanged role: no write, no
+// audit row.
+export const setRole = adminMutation({
+  args: { memberId: v.id("members"), role: memberRoleValidator },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const target = await getOwnedMemberWithStatus(
+      ctx,
+      args.memberId,
+      "active",
+      "Reactivate this member before changing their role",
+    );
+    if (target.role === args.role) return null;
+    if (args.role !== "admin") {
+      await assertNotLastAdmin(ctx, target);
+    }
+    await ctx.db.patch("members", target._id, { role: args.role });
+    await writeAudit(ctx, {
+      action: "members.setRole",
+      table: "members",
+      docId: target._id,
+      before: { role: target.role },
+      after: { role: args.role },
+    });
+    return null;
+  },
+});
+
+// Ends an active member's access to the org, immediately: requireMember
+// refuses deactivated members on their next call, and reactive queries
+// re-run. Keeps role and primary home for a later reactivate. Admin only;
+// an admin may deactivate themselves while another active admin exists.
+// Invites they sent stay valid (PLAN.md §11, Dec 20).
+export const deactivate = adminMutation({
+  args: { memberId: v.id("members") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const target = await getOwnedMemberWithStatus(
+      ctx,
+      args.memberId,
+      "active",
+      "This member is already deactivated",
+    );
+    await assertNotLastAdmin(ctx, target);
+    await ctx.db.patch("members", target._id, { status: "deactivated" });
+    await writeAudit(ctx, {
+      action: "members.deactivate",
+      table: "members",
+      docId: target._id,
+      before: { role: target.role, status: target.status },
+      after: { role: target.role, status: "deactivated" },
+    });
+    return null;
+  },
+});
+
+// Gives a deactivated member access again with their previous role and
+// primary home; the home is cleared if it has been archived since. Patches
+// the existing row, never inserts. Also revokes any pending invite in this
+// org for the member's email, so the Team page doesn't offer "Resend" to
+// someone who is already a member. Admin only.
+export const reactivate = adminMutation({
+  args: { memberId: v.id("members") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const target = await getOwnedMemberWithStatus(
+      ctx,
+      args.memberId,
+      "deactivated",
+      "This member is already active",
+    );
+
+    let primaryHomeId: Id<"homes"> | undefined;
+    if (target.primaryHomeId !== undefined) {
+      const home = await ctx.db.get("homes", target.primaryHomeId);
+      if (home !== null && home.orgId === ctx.orgId && home.archivedAt === undefined) {
+        primaryHomeId = home._id;
+      }
+    }
+
+    // Explicit undefined clears an archived primary home.
+    await ctx.db.patch("members", target._id, { status: "active", primaryHomeId });
+    await writeAudit(ctx, {
+      action: "members.reactivate",
+      table: "members",
+      docId: target._id,
+      before: {
+        role: target.role,
+        status: target.status,
+        primaryHomeId: target.primaryHomeId,
+      },
+      after: { role: target.role, status: "active", primaryHomeId },
+    });
+
+    const user = await ctx.db.get("users", target.userId);
+    const email = normalizeEmail(user?.email);
+    if (email !== "") {
+      const pending = await ctx.db
+        .query("invites")
+        .withIndex("by_orgId_and_email_and_status", (q) =>
+          q.eq("orgId", ctx.orgId).eq("email", email).eq("status", "pending"),
+        )
+        .take(MAX_PENDING_INVITES_PER_EMAIL);
+      for (const invite of pending) {
+        await revokeInvite(ctx, invite, target._id);
+      }
+    }
+    return null;
+  },
+});
 
 // Sets or clears a member's primary home. Admin-only: primary home is an
 // admin assignment, not a staff preference. The member must be active; the
-// home must be active and in this org.
+// home must be active and in this org. Unchanged home (including clearing
+// an already unset one): no write, no audit row.
 export const setPrimaryHome = adminMutation({
   args: {
     memberId: v.id("members"),
@@ -16,14 +257,15 @@ export const setPrimaryHome = adminMutation({
     const target = await getOwned(ctx, "members", args.memberId);
     if (target.status !== "active") {
       throw appError(
-        "VALIDATION",
+        "CONFLICT",
         "Cannot set a primary home for a deactivated member",
       );
     }
+    if (args.homeId === target.primaryHomeId) return null;
     if (args.homeId !== undefined) {
       const home = await getOwned(ctx, "homes", args.homeId);
       if (home.archivedAt !== undefined) {
-        throw appError("VALIDATION", "That home is archived");
+        throw appError("VALIDATION", "That home is archived", "primaryHomeId");
       }
     }
     await ctx.db.patch("members", target._id, { primaryHomeId: args.homeId });

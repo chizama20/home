@@ -8,6 +8,8 @@ export type AuditAction =
   | "homes.update"
   | "homes.archive"
   | "members.setPrimaryHome"
+  | "members.setRole"
+  | "members.deactivate"
   | "members.reactivate"
   | "invites.create"
   | "invites.resend"

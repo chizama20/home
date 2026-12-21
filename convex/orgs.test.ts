@@ -399,6 +399,68 @@ describe("orgs.myMemberships excludes deactivated memberships", () => {
   );
 });
 
+describe("orgs.myEndedMemberships", () => {
+  test("returns only the caller's deactivated orgs, names only", async () => {
+    const t = newTest();
+    const { orgA, orgB, staffA } = await seed(t);
+    // StaffA: deactivated in A, active in B. Another user deactivated in B.
+    await t.run(async (ctx) => {
+      await ctx.db.insert("members", {
+        orgId: orgB.orgId,
+        userId: staffA.userId,
+        role: "staff",
+        status: "active",
+      });
+    });
+    const other = await addStaff(t, orgB.orgId, "OtherB");
+    await orgA.admin.client.mutation(api.members.deactivate, {
+      orgId: orgA.orgId,
+      memberId: staffA.memberId,
+    });
+    await orgB.admin.client.mutation(api.members.deactivate, {
+      orgId: orgB.orgId,
+      memberId: other.memberId,
+    });
+
+    expect(await staffA.client.query(api.orgs.myEndedMemberships, {})).toEqual([
+      { name: "Org A" },
+    ]);
+    expect(await other.client.query(api.orgs.myEndedMemberships, {})).toEqual([
+      { name: "Org B" },
+    ]);
+    // Active memberships never appear; myMemberships is unchanged.
+    expect(await orgA.admin.client.query(api.orgs.myEndedMemberships, {})).toEqual([]);
+    expect(
+      (await staffA.client.query(api.orgs.myMemberships, {})).map((m) => m.orgId),
+    ).toEqual([orgB.orgId]);
+  });
+
+  test("a reactivated membership no longer appears", async () => {
+    const t = newTest();
+    const { orgA, staffA } = await seed(t);
+    await orgA.admin.client.mutation(api.members.deactivate, {
+      orgId: orgA.orgId,
+      memberId: staffA.memberId,
+    });
+    await orgA.admin.client.mutation(api.members.reactivate, {
+      orgId: orgA.orgId,
+      memberId: staffA.memberId,
+    });
+    expect(await staffA.client.query(api.orgs.myEndedMemberships, {})).toEqual([]);
+  });
+
+  test("a signed-in user with no memberships gets []", async () => {
+    const t = newTest();
+    const user = await signIn(t, "Nobody");
+    expect(await user.client.query(api.orgs.myEndedMemberships, {})).toEqual([]);
+  });
+
+  test("unauthenticated is UNAUTHENTICATED", async () => {
+    const t = newTest();
+    await expectCode(t.query(api.orgs.myEndedMemberships, {}), "UNAUTHENTICATED");
+  });
+});
+
 describe("orgs.resubmit", () => {
   async function rejectedOrg(t: Test) {
     const org = await createPendingOrg(t, "A");

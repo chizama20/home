@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 // Raw builders: orgs.create runs before the caller is a member,
-// myMemberships/resolveSlug run before an orgId is known, and resubmit
+// myMemberships/myEndedMemberships/resolveSlug run before an orgId is
+// known (or for orgs the caller can no longer use), and resubmit
 // targets a rejected org that requireMember rejects, so the org wrappers
 // can't apply. Each handler still starts with requireUser.
 // eslint-disable-next-line no-restricted-imports
@@ -176,6 +177,32 @@ export const myMemberships = query({
         role: membership.role,
         status: org.status,
       });
+    }
+    return result;
+  },
+});
+
+// The names of orgs where the caller's membership has been deactivated, so
+// `/` can say "You no longer have access to <org>" when myMemberships is
+// empty (PLAN.md §11, Dec 20: access-ended screen). Names only: no orgId,
+// slug, status or role, since the caller can no longer use the org.
+export const myEndedMemberships = query({
+  args: {},
+  returns: v.array(v.object({ name: v.string() })),
+  handler: async (ctx) => {
+    const userId = await requireUser(ctx);
+    const memberships = await ctx.db
+      .query("members")
+      .withIndex("by_userId_and_status", (q) =>
+        q.eq("userId", userId).eq("status", "deactivated"),
+      )
+      .take(MAX_MEMBERSHIPS);
+
+    const result = [];
+    for (const membership of memberships) {
+      const org = await ctx.db.get("orgs", membership.orgId);
+      if (org === null) continue;
+      result.push({ name: org.name });
     }
     return result;
   },

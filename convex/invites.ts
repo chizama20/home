@@ -7,7 +7,7 @@ import { sendInviteEmail } from "./lib/email";
 import { isValidEmail, normalizeEmail } from "./lib/emailAddress";
 import { appError } from "./lib/errors";
 import { INVITE_TTL_MS, validateInviteFirstName } from "./lib/inviteRules";
-import { memberFirstName, spendInviteLimit } from "./lib/invites";
+import { memberFirstName, revokeInvite, spendInviteLimit } from "./lib/invites";
 import { generateInviteToken, inviteTokenHash } from "./lib/inviteToken";
 import { memberRoleValidator } from "./lib/validators";
 
@@ -237,19 +237,7 @@ export const revoke = adminMutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const invite = await getPendingInvite(ctx, args.inviteId, "revoked");
-    const revokedAt = Date.now();
-    await ctx.db.patch("invites", invite._id, {
-      status: "revoked",
-      revokedAt,
-      revokedBy: ctx.member._id,
-    });
-    await writeAudit(ctx, {
-      action: "invites.revoke",
-      table: "invites",
-      docId: invite._id,
-      before: { status: invite.status },
-      after: { status: "revoked", revokedAt, revokedBy: ctx.member._id },
-    });
+    await revokeInvite(ctx, invite);
     return null;
   },
 });

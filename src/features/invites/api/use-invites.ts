@@ -4,7 +4,8 @@ import type { FunctionReturnType } from "convex/server";
 import { useCurrentOrg } from "@/features/orgs/components/current-org-provider";
 import { api } from "../../../../convex/_generated/api";
 
-export type PendingInvite = FunctionReturnType<typeof api.invites.list>["invites"][number];
+export type InviteList = FunctionReturnType<typeof api.invites.list>;
+export type PendingInvite = InviteList["invites"][number];
 
 // The current org's pending invites (expired ones included), newest first,
 // capped at 500 by the server; `truncated` is true when there are more.

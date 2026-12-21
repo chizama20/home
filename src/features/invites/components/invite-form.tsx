@@ -34,7 +34,7 @@ type ServerError = {
 
 const ROLE_OPTIONS: readonly { role: Role; description: string }[] = [
   { role: "staff", description: "Their shifts, time clock and residents" },
-  { role: "admin", description: "Everything, including Team and Settings" },
+  { role: "admin", description: "Everything, including Team and org settings" },
 ];
 
 const HOME_GONE = "That home no longer exists. Choose another.";

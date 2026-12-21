@@ -68,6 +68,8 @@ const schema = defineSchema({
         .index("by_userId_and_status", ["userId", "status"])
         .index("by_orgId", ["orgId"])
         .index("by_orgId_and_userId", ["orgId", "userId"])
+        // The Team page's Active / Deactivated tabs (members.list).
+        .index("by_orgId_and_status", ["orgId", "status"])
         // Counts an org's active admins (last-admin protection, Step 5.2).
         .index("by_orgId_and_role_and_status", ["orgId", "role", "status"]),
 
