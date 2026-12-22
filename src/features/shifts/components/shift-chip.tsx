@@ -22,6 +22,7 @@ import {
   shiftRangeLabel,
   shiftSpokenRange,
 } from "../lib/shift-format";
+import { SHIFT_WARNING_TEXT, type ShiftWarning } from "../lib/schedule-warnings";
 import type { CellEntry, WeekShift } from "../lib/week-layout";
 
 interface ShiftChipProps {
@@ -34,6 +35,10 @@ interface ShiftChipProps {
   // Admins: opens the shift to edit. Staff get a read-only chip; one with a
   // note opens a popover to read it (click, tap or Enter).
   onOpen?: (shift: WeekShift, trigger: HTMLElement) => void;
+  // Admins: why the person shouldn't be on it (outside their free hours,
+  // or during approved time off): a warning icon, and the reason in the
+  // accessible name.
+  warning?: ShiftWarning;
 }
 
 // A chip that opens something (edit dialog or note popover).
@@ -44,7 +49,15 @@ const interactive =
 // that landed on a time that doesn't exist is amber with "Needs a new
 // time". A shift still running from an earlier day is a muted "until 7a" /
 // "all day" bar so the person reads as busy.
-export const ShiftChip = ({ entry, timeZone, density, personLabel, onOpen }: ShiftChipProps) => {
+export const ShiftChip = ({
+  entry,
+  timeZone,
+  density,
+  personLabel,
+  onOpen,
+  warning,
+}: ShiftChipProps) => {
+  const warned = warning !== undefined;
   const { shift } = entry;
   const isStart = entry.kind === "start";
   const isDraft = shift.status === "draft";
@@ -56,6 +69,7 @@ export const ShiftChip = ({ entry, timeZone, density, personLabel, onOpen }: Shi
     `${isStart ? "" : "started "}${longDate(startDate)}, ${shiftSpokenRange(shift.startsAt, shift.endsAt, timeZone)}`,
     isDraft && "draft",
     shift.needsNewTime && "needs a new time",
+    warning !== undefined && SHIFT_WARNING_TEXT[warning],
     shift.note !== undefined && "has a note",
   ]
     .filter(Boolean)
@@ -76,9 +90,14 @@ export const ShiftChip = ({ entry, timeZone, density, personLabel, onOpen }: Shi
   const body = (
     <span aria-hidden="true" className="flex w-full min-w-0 flex-col gap-0.5">
       {isStart ? (
-        <StartLines shift={shift} timeZone={timeZone} compact={compact} />
+        <StartLines shift={shift} timeZone={timeZone} compact={compact} warned={warned} />
       ) : (
-        <ContinuedLines entry={entry} timeZone={timeZone} compact={compact} />
+        <ContinuedLines
+          entry={entry}
+          timeZone={timeZone}
+          compact={compact}
+          warned={warned}
+        />
       )}
     </span>
   );
@@ -127,10 +146,12 @@ const StartLines = ({
   shift,
   timeZone,
   compact,
+  warned,
 }: {
   shift: WeekShift;
   timeZone: string;
   compact: boolean;
+  warned: boolean;
 }) => (
   <>
     <span className="flex w-full min-w-0 items-center gap-1">
@@ -142,6 +163,7 @@ const StartLines = ({
       {shift.note !== undefined && (
         <StickyNoteIcon className="size-3 shrink-0 text-muted-foreground" />
       )}
+      {warned && <WarningIcon />}
     </span>
     {!compact && (
       <span className="text-xs text-muted-foreground">
@@ -165,19 +187,30 @@ const ContinuedLines = ({
   entry,
   timeZone,
   compact,
+  warned,
 }: {
   entry: Extract<CellEntry, { kind: "continued" }>;
   timeZone: string;
   compact: boolean;
+  warned: boolean;
 }) => {
   const end = localTimeString(entry.shift.endsAt, timeZone);
   const until = compact ? `Until ${compactClock(end)}` : `Until ${clock(end)}`;
   return (
     <>
-      <span className="truncate font-medium tabular-nums">{entry.endsHere ? until : "All day"}</span>
+      <span className="flex w-full min-w-0 items-center gap-1">
+        <span className="truncate font-medium tabular-nums">{entry.endsHere ? until : "All day"}</span>
+        {warned && <WarningIcon />}
+      </span>
       <span className="truncate text-xs">
         {entry.fromLastWeek ? "From last week" : "Continued"}
       </span>
     </>
   );
 };
+
+// Marks a warned shift. Decorative here: the chip's accessible name gives
+// the reason.
+const WarningIcon = () => (
+  <TriangleAlertIcon className="ml-auto size-3 shrink-0 text-warning" />
+);

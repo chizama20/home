@@ -8,15 +8,30 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { dayOfMonth, formatDuration, longDate, personName, weekdayShort } from "../lib/shift-format";
+import type { ShiftWarning } from "../lib/schedule-warnings";
 import type { WeekRow, WeekShift } from "../lib/week-layout";
 import { ShiftChip } from "./shift-chip";
-import { addLabel, cellKeyOf, rowLabel, YouMark, type AddTarget } from "./week-grid";
+import {
+  addLabel,
+  cellKeyOf,
+  CellMarks,
+  marksFor,
+  marksLabel,
+  rowLabel,
+  YouMark,
+  type AddTarget,
+  type CellMarkers,
+} from "./week-grid";
 
 interface WeekDayListProps {
   days: readonly string[];
   today: string;
   timeZone: string;
   rows: readonly WeekRow[];
+  // Admins: availability and time-off marks, and warned shifts (see
+  // WeekGrid).
+  markers: CellMarkers;
+  shiftWarnings: ReadonlyMap<string, ShiftWarning>;
   selectedDay: number;
   onSelectDay: (dayIndex: number) => void;
   // The viewer's row is marked "(you)".
@@ -35,6 +50,8 @@ export const WeekDayList = ({
   today,
   timeZone,
   rows,
+  markers,
+  shiftWarnings,
   selectedDay,
   onSelectDay,
   selfMemberId,
@@ -47,6 +64,8 @@ export const WeekDayList = ({
   const renderRow = (row: WeekRow, day: string, dayIndex: number) => {
     const cell = row.cells[dayIndex];
     const cellKey = cellKeyOf(row.key, dayIndex);
+    const marks = marksFor(markers, row, dayIndex);
+    const canAdd = editable && row.active;
     return (
       <li key={row.key} className="flex items-start gap-2 py-3 pr-2 pl-4">
         <div className="min-w-0 flex-1 space-y-1.5">
@@ -71,18 +90,20 @@ export const WeekDayList = ({
                 timeZone={timeZone}
                 density="full"
                 personLabel={rowLabel(row)}
+                warning={shiftWarnings.get(entry.shift._id)}
                 onOpen={editable ? (shift, trigger) => onEdit(shift, trigger, cellKey) : undefined}
               />
             ))
           )}
+          <CellMarks marks={marks} empty={cell.length === 0} spoken={!canAdd} />
         </div>
-        {editable && row.active && (
+        {canAdd && (
           <Button
             variant="ghost"
             size="icon"
             className="size-11 shrink-0"
             data-add-cell={cellKey}
-            aria-label={addLabel(row, day)}
+            aria-label={`${addLabel(row, day)}${marksLabel(marks, cell.length === 0)}`}
             onClick={(e: MouseEvent<HTMLButtonElement>) =>
               onAdd({ memberId: row.memberId, date: day }, e.currentTarget, cellKey)
             }

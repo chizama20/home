@@ -6,16 +6,18 @@ import type { Doc, Id } from "./_generated/dataModel";
 // request and acts only on a pending one whose shift has started.
 // eslint-disable-next-line no-restricted-imports
 import { internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { adminMutation, adminQuery, getOwned, orgMutation, orgQuery } from "./lib/access";
+import { adminMutation, getOwned, orgMutation, orgQuery } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { appError } from "./lib/errors";
 import { CHANGE_EMAIL_WINDOW_MS } from "./lib/notificationRules";
 import { createNotifications, isNotifiable, type NewNotice } from "./lib/notifications";
+import { REQUEST_REASON_MAX } from "./lib/requestRules";
+import { overlappingTimeOff } from "./lib/timeOff";
+import { formatTimeOff } from "./lib/timeOffRules";
 import { formatShiftRange } from "./lib/shiftFormat";
 import {
   MAX_PENDING_PER_MEMBER,
   MAX_PENDING_PER_SHIFT,
-  REQUEST_REASON_MAX,
   closeRequest,
   pendingRequestsOf,
   pendingRequestsOfShift,
@@ -47,9 +49,6 @@ import {
 
 // "My requests": closed requests shown under the pending ones.
 const RECENT_LIMIT = 20;
-
-// Pending requests the admin queue lists; `truncated` says there are more.
-const QUEUE_LIMIT = 100;
 
 // Active admins told about a new drop request (D4).
 const MAX_ADMINS_NOTIFIED = 50;
@@ -91,6 +90,26 @@ async function assertFreeFor(
       ? "at that time"
       : `${formatShiftRange(clash.startsAt, clash.endsAt, clashHome.timezone)} at ${clashHome.name}`;
   throw appError("CONFLICT", `${who} already working ${when}.`);
+}
+
+// Throws CONFLICT when `memberId` has approved time off overlapping `shift`
+// (Step 7b, PLAN.md §11 Dec 22): "You're off then (approved time off Dec
+// 24–26)." Pending time off and unavailability never refuse. One index
+// range; a full read refuses too (fails safe). `who` starts the message.
+async function assertNotOff(
+  ctx: OrgCtx,
+  memberId: Id<"members">,
+  shift: Doc<"shifts">,
+  who: string,
+): Promise<void> {
+  const off = await overlappingTimeOff(ctx, memberId, "approved", shift.startsAt, shift.endsAt);
+  const row = off.rows[0];
+  if (row !== undefined) {
+    throw appError("CONFLICT", `${who} off then (approved time off ${formatTimeOff(row, Date.now())}).`);
+  }
+  if (off.incomplete) {
+    throw appError("CONFLICT", `${who} off around then. Check the time off first.`);
+  }
 }
 
 // Refuses a second pending request for the same shift and a request past
@@ -162,7 +181,9 @@ function cleanReason(reason: string | undefined): string | undefined {
 // shift has started, isn't open (someone, or the caller, works it), the
 // caller already asked about it or has MAX_PENDING_PER_MEMBER requests
 // waiting, it has MAX_PENDING_PER_SHIFT claims already, or the caller
-// already works an overlapping shift (message names it).
+// already works an overlapping shift (message names it), or has approved
+// time off overlapping it ("You're off then (approved time off Dec 24–26).",
+// Step 7b).
 export const claim = orgMutation({
   args: { shiftId: v.id("shifts") },
   returns: v.id("shiftRequests"),
@@ -179,6 +200,7 @@ export const claim = orgMutation({
       throw appError("CONFLICT", "This shift already has a lot of requests. Ask an admin.");
     }
     await assertFreeFor(ctx, ctx.member._id, shift, "You're");
+    await assertNotOff(ctx, ctx.member._id, shift, "You're");
     return await insertRequest(ctx, shift, "claim", undefined);
   },
 });
@@ -383,100 +405,6 @@ export const mine = orgQuery({
   },
 });
 
-// The approval queue (Dash): the org's pending requests grouped by shift,
-// soonest shift first, so "3 people asked" reads off one group. Within a
-// group, oldest request first. At most 100 requests (`truncated` says there
-// are more). Admin only. `reason` is a drop's reason (admins only).
-export const pending = adminQuery({
-  args: {},
-  returns: v.object({
-    shifts: v.array(
-      v.object({
-        shiftId: v.id("shifts"),
-        homeId: v.id("homes"),
-        homeName: v.string(),
-        timezone: v.string(),
-        startsAt: v.number(),
-        endsAt: v.number(),
-        requests: v.array(
-          v.object({
-            _id: v.id("shiftRequests"),
-            kind: shiftRequestKindValidator,
-            requesterId: v.id("members"),
-            requesterName: v.union(v.string(), v.null()),
-            createdAt: v.number(),
-            reason: v.optional(v.string()),
-          }),
-        ),
-      }),
-    ),
-    truncated: v.boolean(),
-  }),
-  handler: async (ctx) => {
-    const rows = await ctx.db
-      .query("shiftRequests")
-      .withIndex("by_orgId_and_status_and_startsAt", (q) =>
-        q.eq("orgId", ctx.orgId).eq("status", "pending"),
-      )
-      .take(QUEUE_LIMIT + 1);
-    const homeOf = homeCache(ctx);
-    const names = new Map<Id<"members">, string | null>();
-    type Group = {
-      shiftId: Id<"shifts">;
-      homeId: Id<"homes">;
-      homeName: string;
-      timezone: string;
-      startsAt: number;
-      endsAt: number;
-      requests: {
-        _id: Id<"shiftRequests">;
-        kind: "claim" | "drop";
-        requesterId: Id<"members">;
-        requesterName: string | null;
-        createdAt: number;
-        reason?: string;
-      }[];
-    };
-    // Rows come soonest shift first, so a group's first row fixes its place.
-    const groups = new Map<Id<"shifts">, Group>();
-    for (const r of rows.slice(0, QUEUE_LIMIT)) {
-      const home = await homeOf(r.homeId);
-      if (home === null) continue;
-      if (!names.has(r.requesterId)) {
-        const member = await ctx.db.get("members", r.requesterId);
-        const user =
-          member === null || member.orgId !== ctx.orgId
-            ? null
-            : await ctx.db.get("users", member.userId);
-        names.set(r.requesterId, user?.name ?? null);
-      }
-      let group = groups.get(r.shiftId);
-      if (group === undefined) {
-        group = {
-          shiftId: r.shiftId,
-          homeId: home._id,
-          homeName: home.name,
-          timezone: home.timezone,
-          startsAt: r.startsAt,
-          endsAt: r.endsAt,
-          requests: [],
-        };
-        groups.set(r.shiftId, group);
-      }
-      group.requests.push({
-        _id: r._id,
-        kind: r.kind,
-        requesterId: r.requesterId,
-        requesterName: names.get(r.requesterId) ?? null,
-        createdAt: r._creationTime,
-        ...(r.reason === undefined ? {} : { reason: r.reason }),
-      });
-    }
-    for (const group of groups.values()) group.requests.sort((a, b) => a.createdAt - b.createdAt);
-    return { shifts: [...groups.values()], truncated: rows.length > QUEUE_LIMIT };
-  },
-});
-
 // A pending request in this org and its shift, as they must be for a
 // decision. Errors: NOT_FOUND (another org's or missing); CONFLICT when it
 // isn't pending or the shift has started.
@@ -494,7 +422,8 @@ async function getDecidable(ctx: OrgCtx, requestId: Id<"shiftRequests">, now: nu
 // Approves a pending request. Admin only. Re-checks everything in this one
 // mutation:
 // - claim: the shift is still published and open, and the requester is
-//   active and works no overlapping shift (any home). Assigns it to them,
+//   active, works no overlapping shift (any home) and has no approved time
+//   off overlapping it (Step 7b). Assigns it to them,
 //   denies every other pending claim on it (each claimer told in-app), and
 //   tells the requester (requestDecided approved, instead of
 //   shiftAssigned).
@@ -523,7 +452,9 @@ export const approve = adminMutation({
         throw appError("CONFLICT", "Someone is already working this shift.");
       }
       const name = (await ctx.db.get("users", requester.userId))?.name;
-      await assertFreeFor(ctx, requester._id, shift, name === undefined ? "They're" : `${name} is`);
+      const who = name === undefined ? "They're" : `${name} is`;
+      await assertFreeFor(ctx, requester._id, shift, who);
+      await assertNotOff(ctx, requester._id, shift, who);
       await closeRequest(ctx, request, "approved");
       await ctx.db.patch("shifts", shift._id, { memberId: requester._id, updatedAt: now });
       await writeAudit(ctx, {

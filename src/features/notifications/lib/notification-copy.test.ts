@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { badgeText, bellLabel, myShiftsHref, relativeTime } from "./notification-copy";
+import { badgeText, bellLabel, noticeHref, relativeTime } from "./notification-copy";
 
 describe("badgeText", () => {
   it("hides at zero, counts to 99, then says 99+", () => {
@@ -59,8 +59,41 @@ describe("relativeTime", () => {
   });
 });
 
-describe("myShiftsHref", () => {
+describe("noticeHref", () => {
   it("opens My shifts on the notice's week", () => {
-    expect(myShiftsHref("maple", "2026-12-21")).toBe("/maple/my-shifts?week=2026-12-21");
+    expect(noticeHref("maple", { opens: "myShifts", weekDate: "2026-12-21" })).toBe(
+      "/maple/my-shifts?week=2026-12-21",
+    );
+  });
+
+  it("follows the server's link when it stays inside the org", () => {
+    const notice = { opens: "myShifts" as const, weekDate: "2026-12-21" };
+    expect(noticeHref("maple", { ...notice, href: "/maple/my-shifts/time-off" })).toBe(
+      "/maple/my-shifts/time-off",
+    );
+    expect(noticeHref("maple", { ...notice, href: "https://example.com/x" })).toBe(
+      "/maple/my-shifts?week=2026-12-21",
+    );
+    expect(noticeHref("maple", { ...notice, href: "//example.com/maple/x" })).toBe(
+      "/maple/my-shifts?week=2026-12-21",
+    );
+    expect(noticeHref("maple", { ...notice, href: "/oak/dash/requests" })).toBe(
+      "/maple/my-shifts?week=2026-12-21",
+    );
+    const fallback = "/maple/my-shifts?week=2026-12-21";
+    expect(noticeHref("maple", { ...notice, href: "/maplewood/x" })).toBe(fallback);
+    expect(noticeHref("maple", { ...notice, href: "/maple" })).toBe(fallback);
+    expect(noticeHref("maple", { ...notice, href: "/maple/../oak/dash" })).toBe(fallback);
+    expect(noticeHref("maple", { ...notice, href: "/maple/%2e%2e/oak" })).toBe(fallback);
+    expect(noticeHref("maple", { ...notice, href: "/maple\\..\\oak" })).toBe(fallback);
+    expect(noticeHref("maple", { ...notice, href: "/maple/my-shifts?week=2026-12-28" })).toBe(
+      "/maple/my-shifts?week=2026-12-28",
+    );
+  });
+
+  it("opens the admin Requests inbox for a drop request", () => {
+    expect(noticeHref("maple", { opens: "requests", weekDate: "2026-12-21" })).toBe(
+      "/maple/dash/requests",
+    );
   });
 });

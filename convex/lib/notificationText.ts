@@ -119,3 +119,97 @@ export function noticeWeekDate(notice: NoticeFields, timezone: string): string {
     ? notice.weekStartDate
     : localDateString(notice.startsAt, timezone);
 }
+
+// Time-off notices (Step 7b). They belong to no home; `when` is the
+// request's own words in its own zone (lib/timeOffRules.ts formatTimeOff).
+// Never the request's note.
+export type TimeOffNoticeFields =
+  | {
+      // To admins: asked for, or cancelled approved time off.
+      kind: "timeOffRequested" | "timeOffCancelled";
+      requesterName: string | null;
+      when: string;
+    }
+  | {
+      // To the requester: how their request ended, and what approval did.
+      kind: "timeOffDecided";
+      outcome: "approved" | "denied" | "cancelled" | "expired";
+      openedShiftCount?: number;
+      keptShiftCount?: number;
+      cancelledClaimCount?: number;
+      when: string;
+    };
+
+function countOf(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+// A time-off notice's title and one-line body.
+export function timeOffNoticeText(notice: TimeOffNoticeFields): { title: string; body: string } {
+  if (notice.kind !== "timeOffDecided") {
+    const who = notice.requesterName ?? "Someone";
+    return notice.kind === "timeOffRequested"
+      ? { title: "Time-off request", body: `${who} asked for ${notice.when} off.` }
+      : { title: "Time off cancelled", body: `${who} cancelled their time off for ${notice.when}.` };
+  }
+  switch (notice.outcome) {
+    case "approved": {
+      const parts = [`Your time off ${notice.when} is approved.`];
+      const opened = notice.openedShiftCount ?? 0;
+      const kept = notice.keptShiftCount ?? 0;
+      const claims = notice.cancelledClaimCount ?? 0;
+      if (opened > 0) {
+        parts.push(`${countOf(opened, "shift was", "shifts were")} taken off your schedule.`);
+      }
+      if (kept > 0) {
+        parts.push(`You're still scheduled for ${countOf(kept, "shift", "shifts")} then; talk to your admin.`);
+      }
+      if (claims > 0) {
+        parts.push(`Your request for ${countOf(claims, "open shift", "open shifts")} then was withdrawn.`);
+      }
+      return { title: "Time off approved", body: parts.join(" ") };
+    }
+    case "denied":
+      return {
+        title: "Time off not approved",
+        body: `Your time off request for ${notice.when} wasn't approved.`,
+      };
+    case "cancelled":
+      return {
+        title: "Time off cancelled",
+        body: `An admin cancelled your time off for ${notice.when}.`,
+      };
+    case "expired":
+      return {
+        title: "No answer to your time off request",
+        body: `Your time off request for ${notice.when} expired without an answer.`,
+      };
+  }
+}
+
+// Where a notice opens, as a path under the site (S4), used by
+// notifications.list and the emails alike:
+// - the member's own shift kinds -> My shifts on that week;
+// - timeOffDecided -> the member's time off list;
+// - admin kinds (dropRequested, timeOffRequested, timeOffCancelled) -> the
+//   Requests inbox.
+export function noticeLink(
+  notice:
+    | {
+        kind: "shiftsPublished" | ShiftNoticeKind | "requestDecided";
+        weekDate: string;
+      }
+    | { kind: "dropRequested" | "timeOffRequested" | "timeOffCancelled" | "timeOffDecided" },
+  slug: string,
+): string {
+  switch (notice.kind) {
+    case "dropRequested":
+    case "timeOffRequested":
+    case "timeOffCancelled":
+      return `/${slug}/dash/requests`;
+    case "timeOffDecided":
+      return `/${slug}/my-shifts/time-off`;
+    default:
+      return `/${slug}/my-shifts?week=${notice.weekDate}`;
+  }
+}

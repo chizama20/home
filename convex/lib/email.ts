@@ -10,10 +10,13 @@ import { normalizeEmail } from "./emailAddress";
 import { INVITE_TTL_DAYS } from "./inviteRules";
 import { rateLimitedError } from "./errors";
 import {
+  noticeLink,
   noticeText,
   schedulePostedSentence,
+  timeOffNoticeText,
   type NoticeHome,
   type ShiftNotice,
+  type TimeOffNoticeFields,
 } from "./notificationText";
 import { rateLimiter } from "./rateLimits";
 import { formatShiftWhen } from "./shiftFormat";
@@ -312,9 +315,10 @@ function siteUrl(): string | null {
 }
 
 // The My shifts link in schedule emails (the same page in-app notices
-// open). `weekDate` is any local day of the week to open.
+// open, lib/notificationText.ts noticeLink). `weekDate` is any local day of
+// the week to open.
 function myShiftsLink(orgSlug: string, weekDate: string, base: string): string {
-  return `${base}/${orgSlug}/my-shifts?week=${weekDate}`;
+  return `${base}${noticeLink({ kind: "shiftChanged", weekDate }, orgSlug)}`;
 }
 
 // Publish digest: the member's published shifts at one home that week.
@@ -410,6 +414,24 @@ export async function sendScheduleEmail(
         )
       : shiftChangeContent(email, email.home, myShiftsLink(email.orgSlug, email.weekDate, base));
 
+  return await deliverNoticeEmail(ctx, email, content);
+}
+
+// The sending rules every notice email shares (schedule and time off):
+// skipped (warned, without the address or body) when Resend can't deliver
+// it (with the dev gate on, only the subject is logged) or when the per-org
+// or per-member rate limit is spent; one email per notification row
+// (idempotency key "notification:<id>"). Returns whether it was enqueued.
+async function deliverNoticeEmail(
+  ctx: MutationCtx,
+  email: {
+    orgId: Id<"orgs">;
+    memberId: Id<"members">;
+    to: string;
+    notificationId: Id<"notifications">;
+  },
+  content: { subject: string; text: string },
+): Promise<boolean> {
   const delivery = deliveryFor(email.to, resendTestMode());
   if (!delivery.deliverable) {
     if (delivery.devLogging) {
@@ -436,4 +458,34 @@ export async function sendScheduleEmail(
     idempotencyKey: `notification:${email.notificationId}`,
   });
   return true;
+}
+
+export type TimeOffEmail = {
+  kind: "timeOff";
+  orgId: Id<"orgs">;
+  orgSlug: string;
+  memberId: Id<"members">;
+  // Normalized, verified.
+  to: string;
+  notificationId: Id<"notifications">;
+  notice: TimeOffNoticeFields;
+};
+
+// A time-off notice by email (Step 7b): the same one line the app shows,
+// and the link the notice opens (lib/notificationText.ts noticeLink).
+// Prints the requester's name and dates only: never the request's note.
+// Same sending rules as sendScheduleEmail. Returns whether it was enqueued.
+export async function sendTimeOffEmail(ctx: MutationCtx, email: TimeOffEmail): Promise<boolean> {
+  const base = siteUrl();
+  if (base === null) {
+    console.error("Time-off email not sent: SITE_URL is not set");
+    return false;
+  }
+  const { title, body } = timeOffNoticeText(email.notice);
+  const link = `${base}${noticeLink({ kind: email.notice.kind }, email.orgSlug)}`;
+  const prompt = email.notice.kind === "timeOffDecided" ? "See your time off:" : "Review it:";
+  return await deliverNoticeEmail(ctx, email, {
+    subject: title,
+    text: [body, "", prompt, link, "", "Home"].join("\n"),
+  });
 }

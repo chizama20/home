@@ -26,7 +26,14 @@ export type AuditAction =
   | "shiftRequests.cancel"
   | "shiftRequests.approve"
   | "shiftRequests.deny"
-  | "shiftRequests.expire";
+  | "shiftRequests.expire"
+  | "availability.set"
+  | "availability.removeUpcoming"
+  | "timeOff.request"
+  | "timeOff.cancel"
+  | "timeOff.approve"
+  | "timeOff.deny"
+  | "timeOff.expire";
 
 // The only writer of auditLog (PLAN.md §6). Rows are append-only: nothing
 // patches, replaces or deletes them. Never pass passwords, tokens or token

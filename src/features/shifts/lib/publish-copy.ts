@@ -108,6 +108,11 @@ export function publishConfirmText(preview: PublishPreview): PublishConfirm {
       `${shifts(needsNewTimeCount)} ${needVerb(needsNewTimeCount)} a new time and won't be published.`,
     );
   }
+  // Information only (warn, never block): publishing still goes ahead.
+  // Counts shifts outside free hours or during approved time off.
+  if (preview.warningCount > 0) {
+    parts.push(`${shifts(preview.warningCount)} ${preview.warningCount === 1 ? "has" : "have"} warnings.`);
+  }
   return {
     canPublish: true,
     title: `Publish ${shifts(draftCount)} for the week of ${formatMonthDay(preview.weekStartDate)}?`,

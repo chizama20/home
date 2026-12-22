@@ -1,7 +1,14 @@
 "use client";
 
 import { useRef, type ReactNode, type RefCallback } from "react";
-import { EllipsisIcon, HouseIcon, UserCogIcon, UsersIcon, UserXIcon } from "lucide-react";
+import {
+  CalendarClockIcon,
+  EllipsisIcon,
+  HouseIcon,
+  UserCogIcon,
+  UsersIcon,
+  UserXIcon,
+} from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,7 +34,7 @@ import { memberName } from "../lib/member-copy";
 
 const SKELETON_ROWS = 3;
 
-export type MemberActionKind = "role" | "home" | "deactivate" | "reactivate";
+export type MemberActionKind = "role" | "home" | "availability" | "deactivate" | "reactivate";
 
 const LAST_ADMIN_HINT = "An organization needs at least one admin";
 
@@ -206,6 +213,10 @@ const MemberActions = ({
         <DropdownMenuItem onClick={openDialog("home")}>
           <HouseIcon aria-hidden="true" />
           Set primary home
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={openDialog("availability")}>
+          <CalendarClockIcon aria-hidden="true" />
+          Availability
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem

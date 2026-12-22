@@ -13,6 +13,7 @@ const preview = (overrides: Partial<Parameters<typeof publishConfirmText>[0]> = 
   draftCount: 21,
   needsNewTimeCount: 0,
   peopleToNotify: 8,
+  warningCount: 0,
   truncated: false,
   ...overrides,
 });
@@ -137,5 +138,18 @@ describe("publishSummaryText", () => {
     expect(publishSummaryText({ published: 0, notified: 0, skippedNeedsNewTime: 2 })).toBe(
       "Nothing was published.",
     );
+  });
+});
+
+describe("publishConfirmText warnings", () => {
+  it("mentions shifts with warnings without blocking the publish", () => {
+    expect(publishConfirmText(preview({ warningCount: 2 }))).toMatchObject({
+      canPublish: true,
+      description: "8 people will be notified. 2 shifts have warnings.",
+    });
+    expect(publishConfirmText(preview({ warningCount: 1 })).description).toBe(
+      "8 people will be notified. 1 shift has warnings.",
+    );
+    expect(publishConfirmText(preview()).description).toBe("8 people will be notified.");
   });
 });

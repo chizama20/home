@@ -1,6 +1,14 @@
 "use client";
 
-import { CalendarCheckIcon, StickyNoteIcon, TriangleAlertIcon } from "lucide-react";
+import { useRef, useState } from "react";
+import Link from "next/link";
+import {
+  CalendarCheckIcon,
+  CalendarClockIcon,
+  CalendarOffIcon,
+  StickyNoteIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
 
 import {
   Empty,
@@ -9,9 +17,13 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCurrentHome } from "@/features/homes/components/current-home-provider";
 import { useCurrentOrg } from "@/features/orgs/components/current-org-provider";
+import { SUB_PAGES, subPagePath } from "@/features/orgs/sections";
+import { MyRequestsSummary } from "@/features/requests/components/my-requests-summary";
+import { RequestControl } from "@/features/requests/components/request-control";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { localDateString } from "../../../../convex/lib/localTime";
@@ -24,6 +36,7 @@ import {
   type MyDay,
   type MyEntry,
 } from "../lib/my-shifts-layout";
+import { myShiftAction } from "../lib/open-shifts-layout";
 import {
   formatDuration,
   longDate,
@@ -34,29 +47,66 @@ import {
 import { ShiftsViewSwitch, ShiftsViewSwitchSkeleton } from "./shifts-view-switch";
 import { WeekToolbar } from "./week-toolbar";
 
+// The member's own pages under My shifts, linked beside the view switch.
+const PERSONAL_PAGES = [
+  { page: "availability", icon: CalendarClockIcon },
+  { page: "time-off", icon: CalendarOffIcon },
+] as const;
+
 // Re-read the clock each minute so "Today" rolls over at midnight.
 const CLOCK_TICK_MS = 60_000;
 
 // My shifts: the signed-in member's own published shifts across every home,
 // one week at a time (?week=, the link in schedule emails and
 // notifications), as a list grouped by day. Each shift reads in its own
-// home's time zone. Read-only for everyone, admins included. For staff it's
-// where the Shifts tab opens, with the home's week one tap away.
+// home's time zone. Each shift that hasn't started offers "Can't make it"
+// (a drop request an admin answers). For staff it's where the Shifts tab
+// opens, with open shifts and the home's week one tap away; admins get
+// Open shifts beside it.
 export const MyShiftsScreen = () => {
-  const { role } = useCurrentOrg();
+  const { slug } = useCurrentOrg();
   const { homes, currentHome } = useCurrentHome();
+  const [announcement, setAnnouncement] = useState("");
   // "Today" is read in the home being viewed (or the device's zone when the
   // org has no homes); each shift is still placed by its own home's zone.
   const zone = currentHome?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   return (
     <div className="max-w-3xl space-y-4">
-      {role === "staff" && <ShiftsViewSwitch current="my-shifts" />}
-      {homes === undefined ? <ListLoading /> : <MyWeek zone={zone} homeCount={homes.length} />}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <ShiftsViewSwitch current="my-shifts" />
+        <nav aria-label="Your schedule settings" className="-ml-2 flex flex-wrap sm:ml-0">
+          {PERSONAL_PAGES.map(({ page, icon: Icon }) => (
+            <Link
+              key={page}
+              href={subPagePath(slug, page)}
+              className={buttonVariants({ variant: "ghost", className: "h-11 text-primary md:h-8" })}
+            >
+              <Icon aria-hidden="true" />
+              {SUB_PAGES[page].label}
+            </Link>
+          ))}
+        </nav>
+      </div>
+      <MyRequestsSummary />
+      <span role="status" className="sr-only">
+        {announcement}
+      </span>
+      {homes === undefined ? (
+        <ListLoading />
+      ) : (
+        <MyWeek zone={zone} homeCount={homes.length} announce={setAnnouncement} />
+      )}
     </div>
   );
 };
 
-const MyWeek = ({ zone, homeCount }: { zone: string; homeCount: number }) => {
+interface MyWeekProps {
+  zone: string;
+  homeCount: number;
+  announce: (text: string) => void;
+}
+
+const MyWeek = ({ zone, homeCount, announce }: MyWeekProps) => {
   const { weekStartDay } = useCurrentOrg();
   const now = useNow(CLOCK_TICK_MS);
   const today = localDateString(now, zone);
@@ -115,6 +165,8 @@ const MyWeek = ({ zone, homeCount }: { zone: string; homeCount: number }) => {
                   day={day}
                   isToday={day.date === today}
                   showHome={showHomeNames(week, homeCount)}
+                  now={now}
+                  announce={announce}
                 />
               ))}
             </div>
@@ -125,7 +177,15 @@ const MyWeek = ({ zone, homeCount }: { zone: string; homeCount: number }) => {
   );
 };
 
-const DayGroup = ({ day, isToday, showHome }: { day: MyDay; isToday: boolean; showHome: boolean }) => {
+interface DayGroupProps {
+  day: MyDay;
+  isToday: boolean;
+  showHome: boolean;
+  now: number;
+  announce: (text: string) => void;
+}
+
+const DayGroup = ({ day, isToday, showHome, now, announce }: DayGroupProps) => {
   const headingId = `my-shifts-${day.date}`;
   return (
     <section aria-labelledby={headingId} className="space-y-1.5">
@@ -139,19 +199,38 @@ const DayGroup = ({ day, isToday, showHome }: { day: MyDay; isToday: boolean; sh
       </h3>
       <ul className="divide-y divide-border rounded-lg border border-border bg-card">
         {day.entries.map((entry) => (
-          <ShiftRow key={entry.shift._id} entry={entry} showHome={showHome} />
+          <ShiftRow
+            key={entry.shift._id}
+            entry={entry}
+            showHome={showHome}
+            now={now}
+            announce={announce}
+          />
         ))}
       </ul>
     </section>
   );
 };
 
-const ShiftRow = ({ entry, showHome }: { entry: MyEntry; showHome: boolean }) => {
+interface ShiftRowProps {
+  entry: MyEntry;
+  showHome: boolean;
+  now: number;
+  announce: (text: string) => void;
+}
+
+const ShiftRow = ({ entry, showHome, now, announce }: ShiftRowProps) => {
   const { shift, fromLastWeek } = entry;
+  const rowRef = useRef<HTMLLIElement>(null);
+  const action = myShiftAction(shift, now);
   return (
-    <li className="space-y-1 px-4 py-3">
-      <div className="flex items-baseline justify-between gap-3">
-        <p className="min-w-0 text-sm font-medium tabular-nums">
+    <li
+      ref={rowRef}
+      tabIndex={-1}
+      className="flex flex-col gap-2 px-4 py-3 outline-none sm:flex-row sm:items-start sm:justify-between sm:gap-4"
+    >
+      <div className="min-w-0 space-y-1">
+        <p className="text-sm font-medium tabular-nums">
           <span aria-hidden="true">
             {shiftRangeLabel(shift.startsAt, shift.endsAt, shift.timezone)}
           </span>
@@ -159,25 +238,37 @@ const ShiftRow = ({ entry, showHome }: { entry: MyEntry; showHome: boolean }) =>
             {shiftSpokenRange(shift.startsAt, shift.endsAt, shift.timezone)}
           </span>
         </p>
-        <p className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          {formatDuration(shift.endsAt - shift.startsAt)}
-        </p>
-      </div>
-      {(fromLastWeek || showHome) && (
         <p className="text-xs text-muted-foreground">
-          {[fromLastWeek && "From last week", showHome && shift.homeName]
+          {[
+            <span key="duration" className="tabular-nums">
+              {formatDuration(shift.endsAt - shift.startsAt)}
+            </span>,
+            fromLastWeek && "From last week",
+            showHome && shift.homeName,
+          ]
             .filter(Boolean)
-            .join(" · ")}
+            .flatMap((part, i) => (i === 0 ? [part] : [" · ", part]))}
         </p>
-      )}
-      {shift.note !== undefined && (
-        <p className="flex items-start gap-1.5 text-sm break-words whitespace-pre-wrap">
-          <StickyNoteIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-          <span className="min-w-0">
-            <span className="sr-only">Note: </span>
-            {shift.note}
-          </span>
-        </p>
+        {shift.note !== undefined && (
+          <p className="flex items-start gap-1.5 text-sm break-words whitespace-pre-wrap">
+            <StickyNoteIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+            <span className="min-w-0">
+              <span className="sr-only">Note: </span>
+              {shift.note}
+            </span>
+          </p>
+        )}
+      </div>
+      {action !== "none" && (
+        <div className="shrink-0">
+          <RequestControl
+            shift={shift}
+            kind="drop"
+            state={action}
+            announce={announce}
+            fallbackFocus={rowRef}
+          />
+        </div>
       )}
     </li>
   );
@@ -200,16 +291,16 @@ const DaysSkeleton = () => (
   </div>
 );
 
-// The Suspense fallback: the staff view switch, then the list loading.
-export const MyShiftsLoading = () => {
-  const { role } = useCurrentOrg();
-  return (
-    <div className="max-w-3xl space-y-4">
-      {role === "staff" && <ShiftsViewSwitchSkeleton />}
-      <ListLoading />
+// The Suspense fallback: the view switch, then the list loading.
+export const MyShiftsLoading = () => (
+  <div className="max-w-3xl space-y-4">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <ShiftsViewSwitchSkeleton />
+      <Skeleton className="h-11 w-60 md:h-8" />
     </div>
-  );
-};
+    <ListLoading />
+  </div>
+);
 
 // The first load: toolbar and list placeholders.
 const ListLoading = () => (

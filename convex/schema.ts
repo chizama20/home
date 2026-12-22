@@ -2,6 +2,7 @@ import { defineSchema, defineTable } from "convex/server";
 import { authTables } from "@convex-dev/auth/server"
 import { v } from "convex/values";
 import {
+    availabilityVersionValidator,
     inviteStatusValidator,
     memberRoleValidator,
     memberStatusValidator,
@@ -13,6 +14,9 @@ import {
     shiftRequestOutcomeValidator,
     shiftRequestStatusValidator,
     shiftStatusValidator,
+    timeOffClosedBecauseValidator,
+    timeOffOutcomeValidator,
+    timeOffStatusValidator,
 } from "./lib/validators";
 
 const schema = defineSchema({
@@ -216,7 +220,8 @@ const schema = defineSchema({
         // (lib/shiftRequests.ts explains each).
         closedBecause: v.optional(shiftRequestClosedBecauseValidator),
     })
-        // The admin queue: an org's pending requests, soonest shift first.
+        // The Requests inbox (requests.inbox, pendingCount): an org's pending
+        // requests, soonest shift first.
         // Also serves by_orgId lookups (orgId is its first field).
         .index("by_orgId_and_status_and_startsAt", ["orgId", "status", "startsAt"])
         // A shift's pending requests (approve, shift edits and removal).
@@ -292,6 +297,33 @@ const schema = defineSchema({
                 endsAt: v.number(),
                 readAt: v.optional(v.number()),
             }),
+            // To an admin (Step 7b): a member asked for time off, or
+            // cancelled approved time off. No homeId: time off belongs to
+            // no home. The requester, dates and zone are read from the
+            // timeOff row at read time (its dates never change after insert,
+            // and time-off rows are never deleted); never its note.
+            v.object({
+                orgId: v.id("orgs"),
+                memberId: v.id("members"),
+                kind: v.union(v.literal("timeOffRequested"), v.literal("timeOffCancelled")),
+                timeOffId: v.id("timeOff"),
+                readAt: v.optional(v.number()),
+            }),
+            // To the requester (Step 7b): how their time-off request ended.
+            // The counts say what approval did: shifts taken off their
+            // schedule, shifts kept ("Keep assigned"), and their pending
+            // claims it withdrew. Each is set only when above 0.
+            v.object({
+                orgId: v.id("orgs"),
+                memberId: v.id("members"),
+                kind: v.literal("timeOffDecided"),
+                timeOffId: v.id("timeOff"),
+                outcome: timeOffOutcomeValidator,
+                openedShiftCount: v.optional(v.number()),
+                keptShiftCount: v.optional(v.number()),
+                cancelledClaimCount: v.optional(v.number()),
+                readAt: v.optional(v.number()),
+            }),
         ),
     )
         .index("by_orgId", ["orgId"])
@@ -299,6 +331,75 @@ const schema = defineSchema({
         .index("by_memberId", ["memberId"])
         // eq("readAt", undefined) selects unread (badge, markAllRead).
         .index("by_memberId_and_readAt", ["memberId", "readAt"]),
+
+    // A member's weekly Availability (Step 7a, docs/step-7-phase0-domain-
+    // model.md §3.1). Written only via convex/availability.ts. Invariants,
+    // enforced there:
+    // - at most one document per member (set reads by_memberId, then
+    //   inserts or replaces in the same mutation);
+    // - 1–2 versions sorted by effectiveFrom; after a save at most one starts
+    //   after the member's today (lib/availabilityRules.ts nextVersions);
+    // - ranges stored normalised (sorted, validated: normalizeRanges);
+    // - one zone for every version: memberZone at the last save, re-stamped
+    //   on each save with the wall minutes kept.
+    // No document = free at all times. A deactivated member's document is
+    // kept but ignored by every warning.
+    availability: defineTable({
+        orgId: v.id("orgs"),
+        memberId: v.id("members"),
+        timezone: v.string(),
+        versions: v.array(availabilityVersionValidator),
+        // The member themselves or an admin.
+        updatedBy: v.id("members"),
+        updatedAt: v.number(),
+    })
+        // The org-wide reads (week markers, picker tags, publish preview).
+        .index("by_orgId", ["orgId"])
+        // The free check and the form: one document per member.
+        .index("by_memberId", ["memberId"]),
+
+    // A member asking not to work a span of time (Step 7b, docs/step-7-
+    // phase0-domain-model.md §3.2). Written only via convex/timeOff.ts,
+    // lib/timeOff.ts and members.deactivate. Invariants, enforced there:
+    // - startsAt < endsAt, at most 60 local days; every overlap check
+    //   compares these instants (UTC ms, half-open);
+    // - a member's pending and approved requests never overlap each other;
+    // - a member holds at most 20 not-ended pending plus approved requests;
+    // - dates, zone and instants never change after insert, and rows are
+    //   never deleted (notifications point here by id);
+    // - a pending row still pending at endsAt becomes "expired" (scheduled
+    //   timeOff.expire at insert).
+    timeOff: defineTable({
+        orgId: v.id("orgs"),
+        // The person who is off.
+        memberId: v.id("members"),
+        status: timeOffStatusValidator,
+        allDay: v.boolean(),
+        // Local dates in `timezone`: all-day, the inclusive range picked;
+        // specific hours, the local dates of startsAt and endsAt (display).
+        startDate: v.string(),
+        endDate: v.string(),
+        // memberZone at request time.
+        timezone: v.string(),
+        startsAt: v.number(),
+        endsAt: v.number(),
+        // Max 200 characters, shown to admins and the requester only. Never
+        // in notifications, emails or audit rows (hasNote only).
+        note: v.optional(v.string()),
+        // Set when it leaves "pending" (not for expiry) and when approved
+        // time off is cancelled: who did it.
+        decidedBy: v.optional(v.id("members")),
+        decidedAt: v.optional(v.number()),
+        closedBecause: v.optional(timeOffClosedBecauseValidator),
+    })
+        // The free check, overlap refusal, the size cap, "My time off" and
+        // deactivation: one member's rows of one status by start.
+        .index("by_memberId_and_status_and_startsAt", ["memberId", "status", "startsAt"])
+        // A member's requests, newest first ("My time off" recent).
+        .index("by_memberId", ["memberId"])
+        // The inbox and the org-wide reads. Also serves by_orgId lookups
+        // (orgId is its first field).
+        .index("by_orgId_and_status_and_startsAt", ["orgId", "status", "startsAt"]),
 
     // Append-only record of org-data changes. Written only via lib/audit.ts;
     // no code path updates or deletes rows.

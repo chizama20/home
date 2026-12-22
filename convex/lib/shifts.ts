@@ -91,8 +91,8 @@ export async function findOverlappingShift(
 // deactivatedMemberId or requestId), and resolves its pending requests as
 // lib/shiftRequests.ts describes (a pending drop by that member is
 // approved). Returns the notices for the caller to insert once. Used by
-// deactivation (openUpcomingShiftsOf) and approving a drop; Step 7's
-// time-off approval is meant to reuse it.
+// deactivation (openUpcomingShiftsOf), approving a drop, and approving
+// time off (Step 7b, timeOff.approve).
 export async function unassignShift(
   ctx: OrgMutationCtx,
   shift: Doc<"shifts">,

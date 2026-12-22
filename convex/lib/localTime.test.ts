@@ -6,6 +6,8 @@ import {
   isWeekStartDay,
   localDateString,
   localTimeString,
+  localWeekday,
+  minutesToWallTime,
   resolveWallTime,
   startOfLocalDay,
   weekBounds,
@@ -337,5 +339,23 @@ describe("other zones", () => {
   test("America/Phoenix has no DST: 02:30 on Detroit's gap night exists", () => {
     expect(startOfLocalDay("2026-03-08", "America/Phoenix")).toBe(1772953200000);
     expect(resolveWallTime("2026-03-08", "02:30", "America/Phoenix").inGap).toBe(false);
+  });
+});
+
+describe("Step 7 additions", () => {
+  test("localWeekday is 0 (Sunday) to 6 (Saturday)", () => {
+    expect(localWeekday("2026-03-08")).toBe(0);
+    expect(localWeekday("2026-03-14")).toBe(6);
+    expect(localWeekday("2028-02-29")).toBe(2);
+    expectValidation(() => localWeekday("2026-02-30"));
+  });
+
+  test("minutesToWallTime covers 0 to 1439 only", () => {
+    expect(minutesToWallTime(0)).toBe("00:00");
+    expect(minutesToWallTime(435)).toBe("07:15");
+    expect(minutesToWallTime(1439)).toBe("23:59");
+    expectValidation(() => minutesToWallTime(1440));
+    expectValidation(() => minutesToWallTime(-15));
+    expectValidation(() => minutesToWallTime(7.5));
   });
 });

@@ -189,6 +189,7 @@ describe("shifts.publishWeek and publishWeekPreview", () => {
       needsNewTimeCount: 1,
       peopleToNotify: 2,
       truncated: false,
+      warningCount: 0,
     });
 
     expect(await publish("2026-12-24")).toEqual({
@@ -300,6 +301,7 @@ describe("publish notifications and digest emails", () => {
         createdAt: rows[0]._creationTime,
         weekDate: WEEK,
         opens: "myShifts",
+        href: `/org-a/my-shifts?week=${WEEK}`,
       },
     ]);
   });

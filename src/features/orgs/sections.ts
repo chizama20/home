@@ -3,6 +3,7 @@ export const ORG_SECTIONS = [
   "dash",
   "shifts",
   "my-shifts",
+  "open-shifts",
   "time",
   "residents",
   "team",
@@ -24,6 +25,12 @@ export const orgPath = (slug: string, section: OrgSection = "dash") =>
 // Pages one level below a section, e.g. Settings → Homes.
 export const SUB_PAGES = {
   homes: { section: "settings", label: "Homes" },
+  // The admin Requests inbox in full (Dash shows the first few).
+  requests: { section: "dash", label: "Requests" },
+  // The member's own weekly free hours (Step 7a).
+  availability: { section: "my-shifts", label: "My availability" },
+  // The member's own time-off requests (Step 7b).
+  "time-off": { section: "my-shifts", label: "Time off" },
 } as const satisfies Record<string, { section: OrgSection; label: string }>;
 
 export type SubPage = keyof typeof SUB_PAGES;

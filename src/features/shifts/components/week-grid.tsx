@@ -12,6 +12,8 @@ import {
   personName,
   weekdayShort,
 } from "../lib/shift-format";
+import { Badge } from "@/components/ui/badge";
+import type { DayMarks, ShiftWarning } from "../lib/schedule-warnings";
 import type { WeekRow, WeekShift } from "../lib/week-layout";
 import { ShiftChip } from "./shift-chip";
 
@@ -23,6 +25,10 @@ interface WeekGridProps {
   today: string;
   timeZone: string;
   rows: readonly WeekRow[];
+  // Admins: availability and time-off marks per member and day, and the
+  // warned shifts with their reason (Steps 7a, 7b). Null / empty for staff.
+  markers: CellMarkers;
+  shiftWarnings: ReadonlyMap<string, ShiftWarning>;
   // The viewer's row is marked "(you)".
   selfMemberId: Id<"members">;
   // Admins: add and edit. Staff get a read-only grid.
@@ -30,6 +36,63 @@ interface WeekGridProps {
   onAdd: (target: AddTarget, trigger: HTMLElement, cellKey: string) => void;
   onEdit: (shift: WeekShift, trigger: HTMLElement, cellKey: string) => void;
 }
+
+export type CellMarkers = ReadonlyMap<string, readonly DayMarks[]> | null;
+
+// A row's marks for one day, if any.
+export const marksFor = (markers: CellMarkers, row: Pick<WeekRow, "memberId">, dayIndex: number) =>
+  row.memberId === null ? null : (markers?.get(row.memberId)?.[dayIndex] ?? null);
+
+// What a cell shows besides its shifts: time off in any cell; free hours
+// only in an empty one (a shift there already says it, with its icon).
+const shownMarks = (marks: DayMarks | null, empty: boolean) => ({
+  timeOff: marks?.timeOff ?? null,
+  free: empty ? (marks?.free ?? null) : null,
+});
+
+// The marks spoken after a cell's add button label: ". Not free this day".
+export const marksLabel = (marks: DayMarks | null, empty: boolean) => {
+  const { timeOff, free } = shownMarks(marks, empty);
+  return [timeOff?.spoken, free?.spoken].filter(Boolean).map((t) => `. ${t}`).join("");
+};
+
+// Below a cell's shifts, so rows line up: a time-off badge, then muted
+// free hours ("Not free", "Free 7a–3p"). `spoken`: say them here too (off
+// when the cell's add button already says them).
+export const CellMarks = ({
+  marks,
+  empty,
+  spoken,
+}: {
+  marks: DayMarks | null;
+  empty: boolean;
+  spoken: boolean;
+}) => {
+  const { timeOff, free } = shownMarks(marks, empty);
+  if (timeOff === null && free === null) return null;
+  return (
+    <span className="flex flex-col items-start gap-0.5">
+      {timeOff !== null && (
+        <Badge
+          variant={timeOff.kind === "approved" ? "secondary" : "outline"}
+          className={cn(
+            "h-auto max-w-full whitespace-normal break-words",
+            timeOff.kind === "pending" && "border-dashed text-muted-foreground",
+          )}
+        >
+          <span aria-hidden={spoken ? true : undefined}>{timeOff.text}</span>
+          {spoken && <span className="sr-only">{timeOff.spoken}</span>}
+        </Badge>
+      )}
+      {free !== null && (
+        <span className="line-clamp-2 text-xs break-words text-muted-foreground">
+          <span aria-hidden={spoken ? true : undefined}>{free.text}</span>
+          {spoken && <span className="sr-only">{free.spoken}</span>}
+        </span>
+      )}
+    </span>
+  );
+};
 
 // Each cell's add button carries this, so focus can land back on the cell
 // after a dialog whose trigger chip has gone (deleted or moved).
@@ -47,6 +110,8 @@ export const WeekGrid = ({
   today,
   timeZone,
   rows,
+  markers,
+  shiftWarnings,
   selfMemberId,
   editable,
   onAdd,
@@ -110,6 +175,8 @@ export const WeekGrid = ({
             {row.cells.map((cell, dayIndex) => {
               const date = days[dayIndex];
               const cellKey = cellKeyOf(row.key, dayIndex);
+              const marks = marksFor(markers, row, dayIndex);
+              const canAdd = editable && row.active;
               return (
                 <td
                   key={date}
@@ -123,6 +190,7 @@ export const WeekGrid = ({
                         timeZone={timeZone}
                         density="compact"
                         personLabel={rowLabel(row)}
+                        warning={shiftWarnings.get(entry.shift._id)}
                         onOpen={
                           editable
                             ? (shift, trigger) => onEdit(shift, trigger, cellKey)
@@ -130,11 +198,12 @@ export const WeekGrid = ({
                         }
                       />
                     ))}
-                    {editable && row.active && (
+                    <CellMarks marks={marks} empty={cell.length === 0} spoken={!canAdd} />
+                    {canAdd && (
                       <button
                         type="button"
                         data-add-cell={cellKey}
-                        aria-label={addLabel(row, date)}
+                        aria-label={`${addLabel(row, date)}${marksLabel(marks, cell.length === 0)}`}
                         onClick={(e: MouseEvent<HTMLButtonElement>) =>
                           onAdd({ memberId: row.memberId, date }, e.currentTarget, cellKey)
                         }

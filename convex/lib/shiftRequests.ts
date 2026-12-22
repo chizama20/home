@@ -23,10 +23,6 @@ export const MAX_PENDING_PER_MEMBER = 20;
 // (patch, audit row, notification), ~150 per shift: far inside 16,000.
 export const MAX_PENDING_PER_SHIFT = 50;
 
-// A drop's optional reason. Admins see it in the queue; it is never
-// emailed, notified or audited.
-export const REQUEST_REASON_MAX = 200;
-
 type ActorCtx = MutationCtx & { orgId: Id<"orgs">; member: { _id: Id<"members"> } };
 
 type ClosedStatus = Exclude<Doc<"shiftRequests">["status"], "pending" | "expired">;

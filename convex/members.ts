@@ -13,6 +13,7 @@ import { appError } from "./lib/errors";
 import { revokeInvite } from "./lib/invites";
 import { openUpcomingShiftsOf } from "./lib/shifts";
 import { cancelPendingRequestsOf } from "./lib/shiftRequests";
+import { cancelPendingTimeOffOf } from "./lib/timeOff";
 import { memberRoleValidator, memberStatusValidator } from "./lib/validators";
 
 // Members the Team page lists per tab (PLAN.md §11, Dec 20: capped at 500;
@@ -173,7 +174,8 @@ export const setRole = adminMutation({
 // an admin may deactivate themselves while another active admin exists.
 // Invites they sent stay valid (PLAN.md §11, Dec 20). Their shifts that
 // haven't started become open shifts, each audited (PLAN.md §11, Dec 21),
-// and their pending shift requests are cancelled (Step 6c).
+// their pending shift requests are cancelled (Step 6c), and so is their
+// pending time off (Step 7b).
 // Never refused for schedule size: the first OPEN_SHIFTS_BATCH are opened
 // here and `openedShifts` says how many; `more: true` means the rest are
 // being opened in scheduled batches right after (openShiftsOfDeactivated),
@@ -201,6 +203,9 @@ export const deactivate = adminMutation({
     // Step 6c: their pending requests are cancelled first (opening their
     // shifts would otherwise approve their drops).
     await cancelPendingRequestsOf(ctx, target._id);
+    // Step 7b: their pending time off is cancelled (no notices); approved
+    // time off stays as history.
+    await cancelPendingTimeOffOf(ctx, target._id);
     const { opened, more } = await openUpcomingShiftsOf(ctx, target._id, since);
     if (more) {
       await ctx.scheduler.runAfter(0, internal.members.openShiftsOfDeactivated, {

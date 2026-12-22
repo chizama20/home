@@ -13,6 +13,8 @@ export type MyShift = {
   startsAt: number;
   endsAt: number;
   note?: string;
+  // The caller's pending drop request for it, if any.
+  myRequestId: Id<"shiftRequests"> | null;
 };
 
 export type MyWeek = {
@@ -60,13 +62,20 @@ export function showHomeNames(week: MyWeek, orgHomeCount: number): boolean {
   return homes.size > 1;
 }
 
-// The line under the toolbar when times aren't in the device's zone:
+// The line above a list of shifts when times aren't in the device's zone:
 // "Times are in Eastern (Detroit)." for one zone, or "Times are in each
-// home's time zone." when the week spans several. Null when every shift is
-// in the device's zone (or there are none).
-export function zoneNote(week: MyWeek, deviceZone: string): string | null {
-  const zones = new Set([...week.shifts, ...week.continuing].map((s) => s.timezone));
+// home's time zone." when the shifts span several. Null when every shift
+// is in the device's zone (or there are none).
+export function zonesNote(
+  shifts: Iterable<{ timezone: string }>,
+  deviceZone: string,
+): string | null {
+  const zones = new Set(Array.from(shifts, (s) => s.timezone));
   if (zones.size === 0 || (zones.size === 1 && zones.has(deviceZone))) return null;
   if (zones.size > 1) return "Times are in each home's time zone.";
   return `Times are in ${timezoneLabel([...zones][0])}.`;
 }
+
+// zonesNote for a week of My shifts.
+export const zoneNote = (week: MyWeek, deviceZone: string) =>
+  zonesNote([...week.shifts, ...week.continuing], deviceZone);

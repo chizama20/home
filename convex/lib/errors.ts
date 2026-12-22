@@ -36,7 +36,12 @@ export type AppErrorField =
   | "endDate"
   | "weekStartDay"
   // A drop request's optional reason (Step 6c).
-  | "reason";
+  | "reason"
+  // The availability form (Step 7a): the weekly free hours and "Starts on".
+  | "ranges"
+  | "startsOn"
+  // The time-off request form (Step 7b).
+  | "startDate";
 
 export type AppErrorData = {
   code: AppErrorCode;

@@ -6,11 +6,24 @@ import type { Doc, Id } from "./_generated/dataModel";
 // eslint-disable-next-line no-restricted-imports
 import { internalMutation, type QueryCtx } from "./_generated/server";
 import { getOwned, orgMutation, orgQuery } from "./lib/access";
-import { sendScheduleEmail, type ScheduleEmail } from "./lib/email";
+import {
+  sendScheduleEmail,
+  sendTimeOffEmail,
+  type ScheduleEmail,
+  type TimeOffEmail,
+} from "./lib/email";
 import { normalizeEmail } from "./lib/emailAddress";
 import { appError } from "./lib/errors";
 import { weekBounds } from "./lib/localTime";
-import { noticeText, noticeWeekDate, type NoticeFields } from "./lib/notificationText";
+import {
+  noticeLink,
+  noticeText,
+  noticeWeekDate,
+  timeOffNoticeText,
+  type NoticeFields,
+  type TimeOffNoticeFields,
+} from "./lib/notificationText";
+import { formatTimeOff } from "./lib/timeOffRules";
 
 // A member's own in-app notifications (Step 6b). Every function here acts
 // only on the caller's member row in ctx.orgId; nobody, admins included,
@@ -46,13 +59,22 @@ const noticeKindValidator = v.union(
   v.literal("shiftRemoved"),
   v.literal("requestDecided"),
   v.literal("dropRequested"),
+  v.literal("timeOffRequested"),
+  v.literal("timeOffCancelled"),
+  v.literal("timeOffDecided"),
 );
 
 // The caller's newest 50 notifications, newest first, as screen-ready text
-// in the home's time zone. `opens` says where a tap goes: "myShifts" ->
-// /[orgSlug]/my-shifts?week=<weekDate> (`weekDate` is a home-local day in
-// the week the notice is about; My shifts covers every home), "requests"
-// -> the admin's request queue on Dash (dropRequested). Any member.
+// (shift kinds in the home's time zone, time-off kinds in the request's
+// own). `href` is where a tap goes, a path under the site
+// (lib/notificationText.ts noticeLink): My shifts on the notice's week for
+// the member's shift kinds, /<slug>/my-shifts/time-off for timeOffDecided,
+// the Requests inbox (/<slug>/dash/requests) for admin kinds. `opens` and
+// `weekDate` are the older form of the same thing, kept for current
+// clients: "myShifts" -> /[orgSlug]/my-shifts?week=<weekDate> (for
+// timeOffDecided, the week the time off starts), "requests" -> the
+// Requests inbox (dropRequested, timeOffRequested, timeOffCancelled). Any
+// member.
 export const list = orgQuery({
   args: {},
   returns: v.array(
@@ -65,6 +87,7 @@ export const list = orgQuery({
       createdAt: v.number(),
       weekDate: v.string(),
       opens: v.union(v.literal("myShifts"), v.literal("requests")),
+      href: v.string(),
     }),
   ),
   handler: async (ctx) => {
@@ -73,36 +96,77 @@ export const list = orgQuery({
       .withIndex("by_memberId", (q) => q.eq("memberId", ctx.member._id))
       .order("desc")
       .take(LIST_LIMIT);
-    // Few distinct homes and requesters; read each once.
+    // Few distinct homes, requesters and requests; read each once.
     const homes = new Map<Id<"homes">, Doc<"homes"> | null>();
     const names = new Map<Id<"members">, string | null>();
+    const timeOffRows = new Map<Id<"timeOff">, Doc<"timeOff"> | null>();
+    const nameOf = async (memberId: Id<"members">) => {
+      if (!names.has(memberId)) names.set(memberId, await memberName(ctx, memberId));
+      return names.get(memberId) ?? null;
+    };
+    const slug = ctx.org.slug;
     const result = [];
     for (const row of rows) {
       if (row.orgId !== ctx.orgId) continue;
+      const common = {
+        _id: row._id,
+        kind: row.kind,
+        read: row.readAt !== undefined,
+        createdAt: row._creationTime,
+      };
+      // Time-off kinds: no home; the words come from the request row.
+      if ("timeOffId" in row) {
+        if (!timeOffRows.has(row.timeOffId)) {
+          timeOffRows.set(row.timeOffId, await ctx.db.get("timeOff", row.timeOffId));
+        }
+        const request = timeOffRows.get(row.timeOffId);
+        // Time-off rows are never deleted; fail closed on anything else.
+        if (request === null || request === undefined || request.orgId !== ctx.orgId) continue;
+        // The year shows when it isn't the year the notice was sent.
+        const when = formatTimeOff(request, row._creationTime);
+        const fields: TimeOffNoticeFields =
+          row.kind === "timeOffDecided"
+            ? {
+                kind: row.kind,
+                outcome: row.outcome,
+                openedShiftCount: row.openedShiftCount,
+                keptShiftCount: row.keptShiftCount,
+                cancelledClaimCount: row.cancelledClaimCount,
+                when,
+              }
+            : { kind: row.kind, requesterName: await nameOf(request.memberId), when };
+        result.push({
+          ...common,
+          ...timeOffNoticeText(fields),
+          weekDate: request.startDate,
+          opens: row.kind === "timeOffDecided" ? ("myShifts" as const) : ("requests" as const),
+          href: noticeLink({ kind: row.kind }, slug),
+        });
+        continue;
+      }
       if (!homes.has(row.homeId)) homes.set(row.homeId, await ctx.db.get("homes", row.homeId));
       const home = homes.get(row.homeId);
       // Homes are never deleted; fail closed on anything unexpected.
       if (home === null || home === undefined || home.orgId !== ctx.orgId) continue;
-      if (row.kind === "dropRequested" && !names.has(row.requesterId)) {
-        names.set(row.requesterId, await memberName(ctx, row.requesterId));
-      }
       const fields: NoticeFields =
         row.kind === "dropRequested"
           ? {
               kind: row.kind,
-              requesterName: names.get(row.requesterId) ?? null,
+              requesterName: await nameOf(row.requesterId),
               startsAt: row.startsAt,
               endsAt: row.endsAt,
             }
           : row;
+      const weekDate = noticeWeekDate(fields, home.timezone);
       result.push({
-        _id: row._id,
-        kind: row.kind,
+        ...common,
         ...noticeText(fields, home),
-        read: row.readAt !== undefined,
-        createdAt: row._creationTime,
-        weekDate: noticeWeekDate(fields, home.timezone),
+        weekDate,
         opens: row.kind === "dropRequested" ? ("requests" as const) : ("myShifts" as const),
+        href:
+          row.kind === "dropRequested"
+            ? noticeLink({ kind: row.kind }, slug)
+            : noticeLink({ kind: row.kind, weekDate }, slug),
       });
     }
     return result;
@@ -190,7 +254,9 @@ export const markAllRead = orgMutation({
 // Each one is skipped (never retried) unless, at send time, the member is
 // still active, the org approved, and the user has a verified email. A
 // digest lists only shifts that haven't ended, and is skipped when none are
-// left. Sending rules (deliverability, rate limits, idempotency key) are in
+// left. Time-off emails (Step 7b): a request is emailed to admins only
+// while it is still pending and hasn't ended; an admin's cancellation only
+// while the time off hasn't ended; an expiry never. Sending rules (deliverability, rate limits, idempotency key) are in
 // lib/email.ts sendScheduleEmail. Never prints a note or resident data.
 export const sendEmails = internalMutation({
   args: { notificationIds: v.array(v.id("notifications")) },
@@ -207,7 +273,8 @@ export const sendEmails = internalMutation({
       // can't undo the batch's other sends. This mutation writes nothing
       // else per row.
       try {
-        await sendScheduleEmail(ctx, email);
+        if (email.kind === "timeOff") await sendTimeOffEmail(ctx, email);
+        else await sendScheduleEmail(ctx, email);
       } catch (error) {
         console.error(`Schedule email for notification ${notificationId} failed`, error);
       }
@@ -225,7 +292,7 @@ async function scheduleEmailFor(
   ctx: QueryCtx,
   notificationId: Id<"notifications">,
   now: number,
-): Promise<ScheduleEmail | null> {
+): Promise<ScheduleEmail | TimeOffEmail | null> {
   const row = await ctx.db.get("notifications", notificationId);
   if (row === null) return null;
   const member = await ctx.db.get("members", row.memberId);
@@ -234,6 +301,40 @@ async function scheduleEmailFor(
   if (org === null || org.status !== "approved") return null;
   const user = await ctx.db.get("users", member.userId);
   if (user?.email === undefined || user.emailVerificationTime === undefined) return null;
+  if ("timeOffId" in row) {
+    const request = await ctx.db.get("timeOff", row.timeOffId);
+    if (request === null || request.orgId !== row.orgId) return null;
+    const ended = request.endsAt <= now;
+    if (row.kind === "timeOffRequested" && (ended || request.status !== "pending")) return null;
+    if (row.kind === "timeOffDecided" && row.outcome === "expired") return null;
+    if (row.kind === "timeOffDecided" && row.outcome === "cancelled" && ended) return null;
+    const when = formatTimeOff(request, now);
+    let requesterName: string | null = null;
+    if (row.kind !== "timeOffDecided") {
+      const requester = await ctx.db.get("members", request.memberId);
+      requesterName =
+        requester === null ? null : ((await ctx.db.get("users", requester.userId))?.name ?? null);
+    }
+    return {
+      kind: "timeOff",
+      orgId: row.orgId,
+      orgSlug: org.slug,
+      memberId: member._id,
+      to: normalizeEmail(user.email),
+      notificationId: row._id,
+      notice:
+        row.kind === "timeOffDecided"
+          ? {
+              kind: row.kind,
+              outcome: row.outcome,
+              openedShiftCount: row.openedShiftCount,
+              keptShiftCount: row.keptShiftCount,
+              cancelledClaimCount: row.cancelledClaimCount,
+              when,
+            }
+          : { kind: row.kind, requesterName, when },
+    };
+  }
   const home = await ctx.db.get("homes", row.homeId);
   if (home === null || home.orgId !== row.orgId) return null;
   // Admin drop notices are in-app only (never created with email: true).

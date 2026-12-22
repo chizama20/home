@@ -20,6 +20,7 @@ const shift = (id: string, startsAt: number, homeId = "maple", timezone = "Ameri
   timezone,
   startsAt,
   endsAt: startsAt + 8 * 3_600_000,
+  myRequestId: null,
 });
 
 const week = (overrides: Partial<MyWeek> = {}): MyWeek => ({

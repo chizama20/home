@@ -39,7 +39,8 @@ export type NewNotice = DistributiveOmit<
 // bounds the list: one per member of a home-week (publish), at most two (a
 // shift edit), or one per pending request on a shift plus two (a request
 // decision or a shift edit with requests, lib/shiftRequests.ts
-// MAX_PENDING_PER_SHIFT), or one per active admin (a drop request).
+// MAX_PENDING_PER_SHIFT), one per active admin up to 50 (a drop request, a
+// time-off request or cancellation), or one (a time-off decision).
 export async function createNotifications(
   ctx: MutationCtx & ActorCtx,
   notices: NewNotice[],

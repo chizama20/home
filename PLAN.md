@@ -9,10 +9,10 @@
 
 | | |
 |---|---|
-| **Current step** | **Step 6 — Shifts** · 6a ✅ · 6b ✅ · 6c backend done (reviewed, fixes applied) → 6c screens; Step 7 plan final (7a availability → 7b time off) |
-| **Next action** | frontend-god builds 6c screens (open shifts list, Request / Can't make it, admin Requests queue on Dash) → review → click-through → commit; then backend-demon builds 7a |
+| **Current step** | **Step 7 ✅** (7a + 7b click-through passed, Dec 22) · Step 8: plan reviewed, spec fixes in progress |
+| **Next action** | Planner applies the Step 8 pre-build review (M1–M4 + should-changes) → backend-demon builds 8a (clock in/out, Who's on now, missed clock-out flag + review, guards) → review → screens |
 | **Branch** | `develop` |
-| **Last commit** | `37f70e4` Step 6a shifts model and week grid |
+| **Last commit** | Step 6c UI + Step 7 (7a availability, 7b time off + one Requests inbox) |
 | **Blocked on** | nothing |
 | **Last updated** | Dec 22, 2026 |
 
@@ -30,9 +30,10 @@
 | 5 | Team and invites | ✅ Done — 5.0 `a364e09`/`f1aa375` · 5.1 `eefd939` · 5.2 `6d9f9b9` · 5.3 org picker · click-throughs passed (Baba, Dec 21) |
 | 6a | Shifts — model and week grid | ✅ Done — click-through passed (Baba, Dec 21) |
 | 6b | Shifts — publish and notify | ✅ Done — click-through passed (Baba, Dec 22) |
-| 6c | Shifts — open shifts and requests | 🔨 Backend done; screens next |
-| 7 | Availability and time off | ⬜ |
-| 8 | Time clock | ⬜ |
+| 6c | Shifts — open shifts and requests | ✅ Done — click-through passed (Baba, Dec 22) |
+| 7a | Availability and its warnings | ✅ Done — click-through passed (Baba, Dec 22) |
+| 7b | Time off and the Requests inbox | ✅ Done — click-through passed (Baba, Dec 22) |
+| 8 | Time clock | 🔨 Phase 0 done (research, 13 decisions, domain model, pre-build review); 8a next |
 | 9 | Timesheets | ⬜ |
 | 10 | Residents and launch readiness | ⬜ |
 | 11 | Daily logs | ⬜ |
@@ -527,7 +528,7 @@ Admin and Staff only. Manager comes later.
 | `shifts` | 6 | orgId, homeId, memberId?, startsAt, endsAt, status, note?, publishedAt?, needsNewTime?, createdBy, updatedAt | `by_orgId_and_startsAt`, `by_homeId_and_startsAt`, `by_homeId_and_endsAt`, `by_memberId_and_startsAt` |
 | `notifications` | 6 | orgId, memberId, kind, homeId?, weekDate?, startsAt?, endsAt?, readAt? (ids, dates and instants only — text rendered at read/send time) | `by_orgId`, `by_memberId`, `by_memberId_and_readAt` |
 | `shiftRequests` | 6 | orgId, kind (claim\|drop), shiftId, requesterId, homeId, startsAt, endsAt, status (pending\|approved\|denied\|cancelled\|expired), closedBecause?, reason? (≤200, never emailed/audited), decidedBy?, decidedAt? | compound indexes starting with `orgId` (no literal `by_orgId`), plus by shift, requester and decidedAt; `shifts.by_orgId_and_status_and_memberId_and_startsAt` for open shifts |
-| `availability` | 7 | orgId, memberId, weekday, startMin, endMin, kind | `by_memberId` |
+| `availability` | 7 | orgId, memberId, timezone, versions[1..2]{effectiveFrom, ranges[]{weekday, startMin, endMin, kind}}, updatedBy, updatedAt | `by_orgId`, `by_memberId` |
 | `timeOff` | 7 | orgId, memberId, startsAt, endsAt, reason?, status, decidedBy? | `by_orgId_and_status`, `by_memberId_and_startsAt` |
 | `punches` | 8 | orgId, homeId, memberId, shiftId?, clockInAt, clockOutAt?, editedBy?, editNote? | `by_memberId_and_clockInAt`, `by_orgId_and_clockInAt`, `by_shiftId` |
 | `timesheets` | 9 | orgId, memberId, periodStart, periodEnd, status, approvedBy? | `by_orgId_and_periodStart` |
@@ -796,6 +797,17 @@ convex/  orgs  homes  members  invites  platform  shifts  shiftRequests  availab
 | Dec 22, 2026 | Request emails only when someone's schedule changes or they must still show up (claim approved, drop approved, drop denied); a denied claim is in-app only. Admins get an in-app notice for new drops starting within 7 days. Caps: 20 pending per person, 50 claims per shift |
 | Dec 22, 2026 | Open shifts for staff are an upcoming list across all homes (not by week), each marked "You're working then" when it clashes |
 | Dec 22, 2026 | Step 7: admins can't enter pre-approved time off in v1; a time-off request may carry a short optional note (behind More options, admins only, never emailed); availability is picked in whole and half hours (server accepts 15-minute steps) |
+| Dec 22, 2026 | Availability form adds "Copy to other days" (Weekdays / Every day); no read-only view for deactivated members (server refuses edits); availability lives at `/<slug>/my-shifts/availability`; staff see request answers ("Your requests") on My shifts too; admin Requests page is `/<slug>/dash/requests` |
+| Dec 22, 2026 | An admin can cancel approved time off once it has started but not after it has ended ("It's already over") — keeps history timesheets will rely on |
+| Dec 22, 2026 | Time-off note hint: "Only admins see this. Don't include medical details or resident information." |
+| Dec 22, 2026 | Step 8 clock-in window: 15 min before the shift; late always allowed (tagged "Late"); pay uses actual punch times, no rounding (hours exported to 2 decimals) |
+| Dec 22, 2026 | Clock in without a shift is allowed behind "Not on the schedule? Clock in anyway" (pick the home), tagged "Unscheduled" for admin review |
+| Dec 22, 2026 | No breaks in v1 — all punched time is paid (no MI adult break rule; lone staff aren't completely relieved) |
+| Dec 22, 2026 | Missed clock-out is flagged, never auto-closed: at shift end + 30 min (12 h after clock-in if no shift) notify the person (in-app + email) and admins (in-app, amber on Dash); staff answer "When did you leave?" via the Requests inbox; Step 9 won't approve a period with open punches |
+| Dec 22, 2026 | No GPS / IP / photo checks in v1; no kiosk/PIN mode — everyone signs in as themselves ("Clocking in as Jane D. · Not you? Sign out") |
+| Dec 22, 2026 | Admin punch edits need a note (≤200, no resident info; admins only, never in audit or email); staff are told in-app, not by email; staff can "Ask for a fix" (behind More options) via the Requests inbox but never edit punches |
+| Dec 22, 2026 | Punches are voided, never deleted, and kept ≥3 years (MI R 408.702 / MCL 408.479; FLSA 29 CFR 516); a shift with punches can't be deleted, reassigned or moved to another home (time edits allowed) |
+| Dec 22, 2026 | Sleep time is not deducted in the app — ask Precious AFC's payroll provider about 24h+ shifts under a sleep agreement; also ask about pay period and the "8 and 80" overtime option (Step 9) |
 | Dec 12, 2026 | Org status machine: pending→approved/rejected · rejected→approved (platform) · rejected→pending (org admin `resubmit`) · approved→suspended · suspended→approved (`reinstate`); everything else `CONFLICT` |
 
 ---
@@ -879,6 +891,12 @@ Findings from reviews, parked under the step that fixes them.
 - [ ] 6c claim approval must call `findOverlappingShift`; 6c adds the `requestDecided` notification kind on the same email path
 - [ ] Notifications cleanup: cron deleting read rows older than ~90 days; paging for `notifications.list`; maybe coalesce repeated change emails for one shift (Later)
 - [ ] Org schedule-email cap (300/h) silently skips digests for very large orgs — revisit at launch
+- [ ] 7a: deactivated members' availability docs count toward the 500-doc warning cap (oldest first), and `publishWeekPreview` ignores that truncation — consider deleting availability on deactivation (audit keeps history); years away for Precious AFC (Later)
+- [x] 7b: make `shiftRequests.pending` internal once the UI reads `requests.inbox` (+ a test that it isn't public) — before 7b is marked done
+- [ ] 7b: drop `opens`/`weekDate` from `notifications.list` once the bell navigates by `href`
+- [ ] Flaky test: `convex/auth.test.ts` rate-limit tests sometimes fail under the full parallel run (pass alone) — make them independent of shared limiter state
+- [ ] 7b: no UI yet for an admin to cancel someone else's approved time off (server supports it until it ends) — likely from the week grid's "Off" badge or the person's Team row (Later)
+- [ ] **Activity (Baba, Dec 22 — build near the end):** a full "Activity" page behind the bell ("See all": paged history beyond the newest 50, filter by type) plus notices for account events not covered yet — role changed, primary home changed, an admin edited your availability, invite accepted (for admins), and Step 8 punch edits/missed clock-outs. Same rules: ids only in rows, no notes/PHI, in-app by default
 
 ## 13. Later backlog
 
@@ -894,6 +912,7 @@ Findings from reviews, parked under the step that fixes them.
 
 Newest first. One or two lines per session.
 
+- **Dec 22, 2026** — 6c UI (open shifts, Request / Can't make it, admin queue) + 7a (availability with scheduled changes, warn-never-block grid markers/picker/publish warnings) + 7b (time off with whole-day default, one Requests inbox, approve dialog with affected shifts + coverage gaps, `requests.pendingCount` badge, bell `href`). Every backend and UI piece reviewed, fixes applied; `shiftRequests.pending` removed. 1035 tests. Click-through passed. **Step 7 ✅.** In parallel: Step 8 research, Baba's 13 defaults, domain model, pre-build review (approve with changes). Baba asked for an Activity page (logged, near the end).
 - **Dec 21, 2026** — 5.3 org picker built (`/` routing + picker, last org per person per device via shared `device-storage`, Switch organization in the account menu, `/onboarding/home?org=`); `users.current` returns `userId`. Reviewed APPROVE WITH CHANGES; all fixes applied; committed. **Step 5 ✅.** Step 6 Phase 0: research (`docs/step-6-phase0-research.md`), Baba's defaults logged (max shift length 7 days), domain model drafted, grilling round 1 asked.
 - **Dec 21, 2026** — Step 6a: plan confirmed; `localTime` Intl helper (fuzzed vs Temporal), `shifts` table, week start setting, add/edit/delete with 4-day max (wall-time rule) and cross-home overlap check, copy last week (preview + count-guarded confirm), continuing shifts, deactivation opens future shifts in batches, archive blocked by unfinished shifts; week grid (desktop) + day list (375px), simple-first add dialog, staff read-only. Backend and UI each reviewed APPROVE WITH CHANGES; all fixes applied; 604 tests; click-through passed. **6a ✅.**
 - **Dec 22, 2026** — Pushed Steps 3–6a. Step 6b: publish preview + count-guarded publish, live edits with "Email <name> about this change", `notifications` (bell, mark read), email digest/changes (no PHI), My shifts, staff "Shifts" tab opening on My shifts. Shared `notificationRules` used by server and UI. Reviewed backend + UI, fixes applied, click-through passed. **6b ✅.** In parallel (Baba: speed over usage): 6c backend (claim/drop, admin queue, stored expiry, `unassignShift`, open shifts upcoming list) built + reviewed + fixed; Step 7 research, decisions, domain model, pre-build review → split 7a/7b. 745 tests.

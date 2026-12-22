@@ -30,6 +30,7 @@ import { localDateString } from "../../../../convex/lib/localTime";
 import { SHIFT_NOTE_MAX } from "../../../../convex/lib/shiftRules";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { useSaveShift } from "../api/use-save-shift";
+import { useAssignmentCheck, usePickerTags } from "../api/use-schedule-warnings";
 import type { Week } from "../api/use-week";
 import { changeNotice, NO_NOTICE, notifiedText } from "../lib/notify-window";
 import { personName, shortDate } from "../lib/shift-format";
@@ -45,6 +46,13 @@ import {
   type ShiftFormField,
   type ShiftFormValues,
 } from "../lib/shift-form";
+import {
+  isBlockingWarning,
+  isNewAssignment,
+  pickerTagText,
+  saveButtonLabel,
+  sortByAvailability,
+} from "../lib/schedule-warnings";
 import type { WeekShift } from "../lib/week-layout";
 import { DeleteShiftDialog } from "./delete-shift-dialog";
 import { NotifyOption } from "./notify-option";
@@ -215,6 +223,24 @@ const ShiftForm = ({
 
   const check = checkShiftForm(values, tz);
 
+  // Availability warnings (Step 7a): live while the dialog is open and the
+  // times are valid. They never block; Save just reads "Assign anyway".
+  const window = check.ok ? { startsAt: check.startsAt, endsAt: check.endsAt } : null;
+  const chosenMember =
+    values.memberId === "" || values.memberId === OPEN_SHIFT ? null : (values.memberId as Id<"members">);
+  const warnings = useAssignmentCheck(chosenMember, window);
+  // Tags only while the picker shows (up top, or inside More options).
+  const tags = usePickerTags(!pinned || moreOpen ? window : null);
+  const tagText = (memberId: string) => pickerTagText(tags.get(memberId));
+  // "Assign anyway" only when this assigns someone anew; an unchanged edit
+  // keeps its note but plain Save.
+  const newAssignment = isNewAssignment(
+    editing,
+    window === null ? null : { memberId: chosenMember, ...window },
+  );
+  const blocking = warnings.filter(isBlockingWarning);
+  const info = warnings.filter((w) => !isBlockingWarning(w));
+
   // Who: this home's roster first (active, plus the shift's current person
   // if they've since been deactivated), then every other active member.
   const here = week.members.filter((m) => m.active !== false || m._id === values.memberId);
@@ -330,10 +356,11 @@ const ShiftForm = ({
         )}
         <NativeSelectOption value={OPEN_SHIFT}>Leave it open (no one assigned)</NativeSelectOption>
         <NativeSelectOptGroup label="At this home">
-          {here.map((m) => (
+          {sortByAvailability(here, tags).map((m) => (
             <NativeSelectOption key={m._id} value={m._id}>
               {personName(m.name)}
               {m.active === false ? " (deactivated)" : ""}
+              {tagText(m._id)}
             </NativeSelectOption>
           ))}
         </NativeSelectOptGroup>
@@ -344,9 +371,10 @@ const ShiftForm = ({
                 Loading…
               </NativeSelectOption>
             ) : (
-              elsewhere.map((m) => (
+              sortByAvailability(elsewhere, tags).map((m) => (
                 <NativeSelectOption key={m._id} value={m._id}>
                   {personName(m.name)}
+                  {tagText(m._id)}
                 </NativeSelectOption>
               ))
             )}
@@ -435,6 +463,26 @@ const ShiftForm = ({
       <p id="shift-hint" aria-live="polite" className="-mt-2 text-xs text-muted-foreground tabular-nums">
         {hint}
       </p>
+
+      {/* Always mounted so new warnings are announced; out of the layout
+          (sr-only) while empty so it adds no gap. */}
+      <div role="status" className={warnings.length > 0 ? "space-y-1.5" : "sr-only"}>
+        {blocking.length > 0 && (
+          <div className="flex items-start gap-2 rounded-md bg-warning/10 p-3 text-sm">
+            <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+            <div className="min-w-0 space-y-1 break-words">
+              {blocking.map((w, i) => (
+                <p key={`${w.kind}:${i}`}>{w.text}</p>
+              ))}
+            </div>
+          </div>
+        )}
+        {info.map((w, i) => (
+          <p key={`${w.kind}:${i}`} className="text-sm break-words text-muted-foreground">
+            {w.text}
+          </p>
+        ))}
+      </div>
 
       <div>
         <Button
@@ -528,7 +576,7 @@ const ShiftForm = ({
           Cancel
         </DialogClose>
         <Button type="submit" size="lg" className="h-11" disabled={isPending}>
-          {isPending ? "Saving…" : editing ? "Save" : "Add shift"}
+          {saveButtonLabel({ editing: editing !== null, isPending, newAssignment, warnings })}
         </Button>
       </DialogFooter>
     </form>

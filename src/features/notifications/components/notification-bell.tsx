@@ -20,7 +20,7 @@ import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { useMarkAllRead, useMarkRead } from "../api/use-mark-read";
 import { useNotifications, useUnreadCount, type Notification } from "../api/use-notifications";
-import { badgeText, bellLabel, myShiftsHref, relativeTime } from "../lib/notification-copy";
+import { badgeText, bellLabel, noticeHref, relativeTime } from "../lib/notification-copy";
 
 // Re-read the clock each minute so "5 min ago" moves while the panel is open.
 const CLOCK_TICK_MS = 60_000;
@@ -32,8 +32,9 @@ const unreadTotal = (unread: { count: number; more: boolean }) =>
 // The bell in the header, for every member, on every screen. A navy count
 // badge shows unread notices ("99+" past the cap). It opens a panel under
 // the bell: a popover on wide screens, nearly full width on phones, so one
-// component covers both. Each notice links to My shifts on its week and is
-// marked read on the way. A new notice is announced politely to screen
+// component covers both. Each notice opens where the server says (My
+// shifts on its week, the member's time off, or for admins the Requests
+// inbox) and is marked read on the way. A new notice is announced politely to screen
 // readers (only when the count goes up, never on load, on switching org or
 // when reading; reading clears the last announcement so the next rise is
 // news again, even to the same count).
@@ -149,7 +150,7 @@ const NotificationPanel = ({ hasUnread, onNavigate }: NotificationPanelProps) =>
           <Empty className="p-6">
             <EmptyHeader>
               <EmptyTitle>You&apos;re all caught up.</EmptyTitle>
-              <EmptyDescription>New shifts and schedule changes show up here.</EmptyDescription>
+              <EmptyDescription>New shifts, schedule changes and answers to your requests and time off show up here.</EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : (
@@ -157,7 +158,7 @@ const NotificationPanel = ({ hasUnread, onNavigate }: NotificationPanelProps) =>
             {notifications.map((notice) => (
               <li key={notice._id}>
                 <Link
-                  href={myShiftsHref(slug, notice.weekDate)}
+                  href={noticeHref(slug, notice)}
                   onClick={() => onOpenNotice(notice)}
                   className="flex gap-3 px-3 py-3 outline-none transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
                 >

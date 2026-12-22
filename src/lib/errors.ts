@@ -55,6 +55,9 @@ const ERROR_FIELDS: Record<AppErrorField, true> = {
   endDate: true,
   weekStartDay: true,
   reason: true,
+  ranges: true,
+  startsOn: true,
+  startDate: true,
 };
 
 function isErrorCode(value: unknown): value is AppErrorCode {

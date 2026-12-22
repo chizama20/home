@@ -92,8 +92,23 @@ const MONTHS = [
 
 // "Sun" for a valid "YYYY-MM-DD" local date.
 export function formatWeekday(date: string): string {
+  return WEEKDAYS[localWeekday(date)];
+}
+
+// The weekday of a valid "YYYY-MM-DD" local date: 0 (Sunday) to 6 (Saturday).
+export function localWeekday(date: string): number {
   const { year, month, day } = requireDate(date);
-  return WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+}
+
+// Minutes after local midnight, 0 to 1439, as "HH:mm" (Step 7 availability).
+// Callers turn a minute of 1440 or more into (the next date, minute − 1440)
+// first. Throws VALIDATION outside 0–1439 or for a non-integer.
+export function minutesToWallTime(minutes: number): string {
+  if (!Number.isInteger(minutes) || minutes < 0 || minutes >= 24 * 60) {
+    throw appError("VALIDATION", "Enter a valid time");
+  }
+  return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
 }
 
 // "2027-03-14" -> "Mar 14".

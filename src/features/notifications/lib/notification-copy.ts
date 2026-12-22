@@ -1,4 +1,4 @@
-import { orgPath } from "@/features/orgs/sections";
+import { orgPath, subPagePath } from "@/features/orgs/sections";
 import { localDateString } from "../../../../convex/lib/localTime";
 import { formatMonthDay } from "../../../../convex/lib/shiftFormat";
 
@@ -41,7 +41,35 @@ export function relativeTime(createdAt: number, now: number, timeZone: string): 
   return formatMonthDay(created);
 }
 
-// Where a notice opens: My shifts on the week it's about (the same link the
-// emails carry), which covers every home.
-export const myShiftsHref = (slug: string, weekDate: string) =>
+// My shifts on the week a notice is about (the same link the emails
+// carry), which covers every home.
+const myShiftsHref = (slug: string, weekDate: string) =>
   `${orgPath(slug, "my-shifts")}?week=${encodeURIComponent(weekDate)}`;
+
+// The server's link, if it's a path inside this org: parsed as a path on
+// this site, under "/<slug>/", with no ".." or backslash anywhere. Null
+// otherwise (another site, another org, or anything odd).
+function safeOrgPath(slug: string, href: string): string | null {
+  if (href.includes("..") || href.includes("\\")) return null;
+  let url: URL;
+  try {
+    url = new URL(href, "http://x");
+  } catch {
+    return null;
+  }
+  if (url.origin !== "http://x" || !url.pathname.startsWith(`/${slug}/`)) return null;
+  return `${url.pathname}${url.search}`;
+}
+
+// Where a notice opens: the server's `href` (My shifts on its week, your
+// time off, or the admin Requests inbox) when it's a path inside this org;
+// otherwise the older form: the Requests inbox for "requests", else My
+// shifts on its week.
+export function noticeHref(
+  slug: string,
+  notice: { href?: string; opens: "myShifts" | "requests"; weekDate: string },
+): string {
+  const href = notice.href === undefined ? null : safeOrgPath(slug, notice.href);
+  if (href !== null) return href;
+  return notice.opens === "requests" ? subPagePath(slug, "requests") : myShiftsHref(slug, notice.weekDate);
+}

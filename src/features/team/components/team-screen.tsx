@@ -7,6 +7,7 @@ import { CheckIcon, UserPlusIcon } from "lucide-react";
 import { FormAlert } from "@/components/form-alert";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { MemberAvailabilityDialog } from "@/features/availability/components/member-availability-dialog";
 import type { Home } from "@/features/homes/api/use-homes";
 import { useInvites, type PendingInvite } from "@/features/invites/api/use-invites";
 import { useResendInvite } from "@/features/invites/api/use-resend-invite";
@@ -296,6 +297,18 @@ export const TeamScreen = () => {
               text: primaryHomeNotice(target, home),
             })
           }
+          finalFocus={actionFinalFocus}
+        />
+      )}
+      {target && action.kind === "availability" && (
+        <MemberAvailabilityDialog
+          key={target._id}
+          memberId={target._id}
+          name={memberName(target)}
+          isSelf={target.isSelf}
+          open={actionOpen}
+          onOpenChange={setActionOpen}
+          onSaved={(text) => setNotice({ tone: "success", text })}
           finalFocus={actionFinalFocus}
         />
       )}

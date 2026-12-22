@@ -24,6 +24,13 @@ import {
 import { createNotifications, isNotifiable, type NewNotice } from "./lib/notifications";
 import { publishedChangeNotices } from "./lib/notificationRules";
 import { formatShiftRange } from "./lib/shiftFormat";
+import {
+  activeAvailability,
+  shiftsDuringApprovedTimeOff,
+  shiftsOutsideHours,
+  timeOffByMember,
+} from "./lib/scheduleWarnings";
+import { orgTimeOff, overlappingTimeOff } from "./lib/timeOff";
 import { findOverlappingShift, shiftSnapshot } from "./lib/shifts";
 import { pendingRequestsOf, resolveRequestsAfterShiftChange } from "./lib/shiftRequests";
 import { shiftStatusValidator } from "./lib/validators";
@@ -551,7 +558,7 @@ export const copyWeekPreview = adminQuery({
 });
 
 // Why a copy was left open (recorded in its audit row).
-type OpenedBecause = "gap" | "inactive" | "clash";
+type OpenedBecause = "gap" | "inactive" | "timeOff" | "clash";
 
 // Copies one home's week into the next week as drafts ("Copy last week").
 // Admin only. `fromDate` is any local day of the source week; the target is
@@ -563,14 +570,17 @@ type OpenedBecause = "gap" | "inactive" | "clash";
 //   placeholder times (start moved past the gap, the source's duration) and
 //   needsNewTime: true;
 // - its member has been deactivated since;
+// - its member has approved time off overlapping it (Step 7b; pending time
+//   off and availability don't open a copy);
 // - its member already has an overlapping shift (any home, or an earlier
 //   copy).
 // `expectedTargetCount` is copyWeekPreview's targetCount, the number the
 // admin confirmed. If the target week now holds a different number, throws
 // CONFLICT and copies nothing: a double click or a stale confirm can't copy
 // twice (PLAN.md §11, Dec 21: warn with the count, then copy).
-// Returns counts: `copied` is every shift created; the other three are the
-// disjoint subsets left open for each reason. An empty source week copies
+// Returns counts: `copied` is every shift created; the others are the
+// disjoint subsets left open for each reason (openedDueToTimeOff: "1 opened
+// because of time off"). An empty source week copies
 // nothing. Over 500 source shifts: VALIDATION (one mutation's transaction
 // budget, see MAX_SHIFTS_PER_HOME_WEEK).
 export const copyWeek = adminMutation({
@@ -584,6 +594,7 @@ export const copyWeek = adminMutation({
     openedDueToClash: v.number(),
     needsNewTime: v.number(),
     openedInactive: v.number(),
+    openedDueToTimeOff: v.number(),
   }),
   handler: async (ctx, args) => {
     const home = await getSchedulableHome(ctx, args.homeId);
@@ -604,7 +615,13 @@ export const copyWeek = adminMutation({
         q.eq("homeId", home._id).gte("startsAt", fromStartMs).lt("startsAt", toStartMs),
       )
       .take(MAX_SHIFTS_PER_HOME_WEEK + 1);
-    const summary = { copied: 0, openedDueToClash: 0, needsNewTime: 0, openedInactive: 0 };
+    const summary = {
+      copied: 0,
+      openedDueToClash: 0,
+      needsNewTime: 0,
+      openedInactive: 0,
+      openedDueToTimeOff: 0,
+    };
     if (source.length === 0) return summary;
     if (source.length > MAX_SHIFTS_PER_HOME_WEEK) {
       throw appError(
@@ -614,6 +631,10 @@ export const copyWeek = adminMutation({
     }
 
     const memberIsActive = new Map<Id<"members">, boolean>();
+    // Each member's approved time off around the target week, read once
+    // (one index range per distinct member). A full read counts as a clash
+    // with every copy (fails safe).
+    const approvedOff = new Map<Id<"members">, { rows: Doc<"timeOff">[]; incomplete: boolean }>();
     const now = Date.now();
     for (const src of source) {
       const duration = src.endsAt - src.startsAt;
@@ -649,8 +670,24 @@ export const copyWeek = adminMutation({
           active = member !== null && member.orgId === ctx.orgId && member.status === "active";
           memberIsActive.set(memberId, active);
         }
+        let off = approvedOff.get(memberId);
+        if (active && off === undefined) {
+          off = await overlappingTimeOff(
+            ctx,
+            memberId,
+            "approved",
+            toStartMs,
+            toEndMs + SHIFT_LOOKBACK_MS,
+          );
+          approvedOff.set(memberId, off);
+        }
         if (!active) {
           openedBecause = "inactive";
+        } else if (
+          off !== undefined &&
+          (off.incomplete || off.rows.some((t) => t.startsAt < endsAt && startsAt < t.endsAt))
+        ) {
+          openedBecause = "timeOff";
         } else if ((await findOverlappingShift(ctx, memberId, startsAt, endsAt)) !== null) {
           openedBecause = "clash";
         }
@@ -685,6 +722,7 @@ export const copyWeek = adminMutation({
       if (openedBecause === "gap") summary.needsNewTime++;
       if (openedBecause === "inactive") summary.openedInactive++;
       if (openedBecause === "clash") summary.openedDueToClash++;
+      if (openedBecause === "timeOff") summary.openedDueToTimeOff++;
     }
     return summary;
   },
@@ -742,8 +780,13 @@ async function publishPlan(ctx: MemberCtx, homeId: Id<"homes">, date: string, no
 // will skip until they get a real time. peopleToNotify: distinct active
 // members on those drafts with a shift that hasn't ended, not counting the
 // caller. truncated: the week has over 500 shifts and publishWeek will
-// refuse. Errors: NOT_FOUND / VALIDATION homeId (other org / archived),
-// VALIDATION date.
+// refuse. warningCount (Step 7a/7b): drafts publishWeek would publish whose
+// active member is outside their free hours for part of the shift or has
+// approved time off overlapping it, each counted once ("3 shifts have
+// warnings"; the grid's weekMarkers flags the same chips). It never blocks
+// publishing. Read org-wide (four index ranges, not one per member); it may
+// undercount past 500 active members or time-off rows. Errors: NOT_FOUND /
+// VALIDATION homeId (other org / archived), VALIDATION date.
 export const publishWeekPreview = adminQuery({
   args: { homeId: v.id("homes"), date: v.string(), now: v.number() },
   returns: v.object({
@@ -752,15 +795,34 @@ export const publishWeekPreview = adminQuery({
     needsNewTimeCount: v.number(),
     peopleToNotify: v.number(),
     truncated: v.boolean(),
+    warningCount: v.number(),
   }),
   handler: async (ctx, args) => {
     const plan = await publishPlan(ctx, args.homeId, args.date, args.now);
+    let warningCount = 0;
+    const assigned = plan.ready.filter((s) => s.memberId !== undefined);
+    if (assigned.length > 0) {
+      const { activeIds, byMember } = await activeAvailability(ctx);
+      const timeOff = await orgTimeOff(
+        ctx,
+        Math.min(...assigned.map((s) => s.startsAt)),
+        Math.max(...assigned.map((s) => s.endsAt)),
+      );
+      const warned = new Set([
+        ...shiftsOutsideHours(assigned, byMember, new Map()).map((s) => s._id),
+        ...shiftsDuringApprovedTimeOff(assigned, timeOffByMember(timeOff.rows, activeIds)).map(
+          (s) => s._id,
+        ),
+      ]);
+      warningCount = warned.size;
+    }
     return {
       weekStartDate: plan.weekStartDate,
       draftCount: plan.ready.length,
       needsNewTimeCount: plan.needsNewTime,
       peopleToNotify: plan.recipients.length,
       truncated: plan.truncated,
+      warningCount,
     };
   },
 });

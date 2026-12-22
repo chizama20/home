@@ -975,7 +975,7 @@ describe("shifts.copyWeek", () => {
       fromDate: "2026-03-04",
       expectedTargetCount: 0, // any day of the source week
     });
-    expect(summary).toEqual({ copied: 1, openedDueToClash: 0, needsNewTime: 0, openedInactive: 0 });
+    expect(summary).toEqual({ copied: 1, openedDueToClash: 0, needsNewTime: 0, openedInactive: 0, openedDueToTimeOff: 0 });
 
     const week = await orgA.admin.client.query(api.shifts.listWeek, { ...base, date: "2026-03-08" });
     expect(week.shifts).toHaveLength(1);
@@ -1135,7 +1135,7 @@ describe("shifts.copyWeek", () => {
       fromDate: FROM,
       expectedTargetCount: 0,
     });
-    expect(summary).toEqual({ copied: 1, openedDueToClash: 0, needsNewTime: 1, openedInactive: 0 });
+    expect(summary).toEqual({ copied: 1, openedDueToClash: 0, needsNewTime: 1, openedInactive: 0, openedDueToTimeOff: 0 });
     const week = await orgA.admin.client.query(api.shifts.listWeek, {
       orgId: orgA.orgId,
       homeId: orgA.homeId,
@@ -1160,7 +1160,7 @@ describe("shifts.copyWeek", () => {
       fromDate: FROM,
       expectedTargetCount: 0,
     });
-    expect(summary).toEqual({ copied: 2, openedDueToClash: 1, needsNewTime: 0, openedInactive: 0 });
+    expect(summary).toEqual({ copied: 2, openedDueToClash: 1, needsNewTime: 0, openedInactive: 0, openedDueToTimeOff: 0 });
     const week = await orgA.admin.client.query(api.shifts.listWeek, {
       orgId: orgA.orgId,
       homeId: orgA.homeId,
@@ -1195,7 +1195,7 @@ describe("shifts.copyWeek", () => {
       fromDate: FROM,
       expectedTargetCount: 0,
     });
-    expect(summary).toEqual({ copied: 1, openedDueToClash: 0, needsNewTime: 0, openedInactive: 1 });
+    expect(summary).toEqual({ copied: 1, openedDueToClash: 0, needsNewTime: 0, openedInactive: 1, openedDueToTimeOff: 0 });
     const copies = (await allShifts(t, orgA.orgId)).filter((s) => s.startsAt > zonedWallToUtc("2026-03-08", "00:00", TZ));
     expect(copies).toHaveLength(1);
     expect(copies[0]).not.toHaveProperty("memberId");
@@ -1218,7 +1218,7 @@ describe("shifts.copyWeek", () => {
       fromDate: FROM,
       expectedTargetCount: 0,
     });
-    expect(summary).toEqual({ copied: 1, openedDueToClash: 0, needsNewTime: 1, openedInactive: 0 });
+    expect(summary).toEqual({ copied: 1, openedDueToClash: 0, needsNewTime: 1, openedInactive: 0, openedDueToTimeOff: 0 });
     const week = await orgA.admin.client.query(api.shifts.listWeek, {
       orgId: orgA.orgId,
       homeId: orgA.homeId,
@@ -1259,7 +1259,7 @@ describe("shifts.copyWeek", () => {
         fromDate: FROM,
         expectedTargetCount: 0,
       }),
-    ).toEqual({ copied: 2, openedDueToClash: 0, needsNewTime: 0, openedInactive: 0 });
+    ).toEqual({ copied: 2, openedDueToClash: 0, needsNewTime: 0, openedInactive: 0, openedDueToTimeOff: 0 });
 
     expect(
       await orgA.admin.client.mutation(api.shifts.copyWeek, {
@@ -1268,7 +1268,7 @@ describe("shifts.copyWeek", () => {
         fromDate: "2026-01-04",
         expectedTargetCount: 0,
       }),
-    ).toEqual({ copied: 0, openedDueToClash: 0, needsNewTime: 0, openedInactive: 0 });
+    ).toEqual({ copied: 0, openedDueToClash: 0, needsNewTime: 0, openedInactive: 0, openedDueToTimeOff: 0 });
   });
 
   test("copying the week after reuses the same wall times across fall-back", async () => {

@@ -302,7 +302,7 @@ Opened shifts are plain open shifts. The link to the time off lives in the audit
 every save: ranges normalised, timezone re-stamped to memberZone, one audit row
 ```
 
-There is no delete. "Free any time" is every day set to All day.
+There is no "clear" action. "Free any time" is every day set to All day. `removeUpcoming` drops a scheduled change; if that was the only version, the document is deleted and the member is back to "never saved = free at all times" (audited with `removed: true`).
 
 ### 4.2 Time-off request
 
@@ -608,7 +608,7 @@ No open questions remain for Phase 0.
 **Week grid** (7a/7b; the same tags in the 375 px day list):
 - "**Off**" / "**Off until 2p**" / "**Off from 6p**" badges for approved time off;
 - a dashed "**Off? (asked)**" for pending;
-- a hatched "**Not free**" cell;
+- a muted "**Not free**" line in empty cells (no hatch — Baba default, Dec 22); "Free 7a–3p" likewise only in empty cells;
 - muted "**Free 7a–3p**";
 - conflicting chips get a warning icon, with the reason in the accessible name.
 - Never colour alone; nothing hover-only.

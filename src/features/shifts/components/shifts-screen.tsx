@@ -32,6 +32,7 @@ import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { addLocalDays, localDateString } from "../../../../convex/lib/localTime";
 import { usePublishWeekPreview } from "../api/use-publish-week-preview";
+import { useWeekMarkers } from "../api/use-schedule-warnings";
 import { useWeek } from "../api/use-week";
 import { useWeekNavigation } from "../hooks/use-week-navigation";
 import { copySummaryText } from "../lib/copy-week-copy";
@@ -41,6 +42,7 @@ import {
   publishCounts,
   publishSummaryText,
 } from "../lib/publish-copy";
+import { shiftWarnings as warnedShifts, weekCellMarkers } from "../lib/schedule-warnings";
 import { weekRangeLabel } from "../lib/shift-format";
 import { buildWeekRows, isEmptyWeek, selfFirst, type WeekShift } from "../lib/week-layout";
 import { WEEK_PARAM } from "../lib/week-param";
@@ -136,6 +138,17 @@ const HomeWeek = ({ home }: { home: Home }) => {
   const nav = useWeekNavigation(today, weekStartDay);
   const { weekStart } = nav;
   const { data: week, isStale, error } = useWeek(home._id, weekStart);
+  // Availability / time-off marks and chip warnings (admins only; the hook skips
+  // for staff). Used only once they match the week on screen.
+  const markers = useWeekMarkers(home._id, weekStart);
+  const cellMarkers = useMemo(
+    () => (markers === undefined ? null : weekCellMarkers(markers, weekStart)),
+    [markers, weekStart],
+  );
+  const shiftWarnings = useMemo(
+    () => (markers === undefined ? new Map() : warnedShifts(markers, weekStart)),
+    [markers, weekStart],
+  );
 
   const days = useMemo(
     () => Array.from({ length: 7 }, (_, i) => addLocalDays(weekStart, i)),
@@ -398,6 +411,8 @@ const HomeWeek = ({ home }: { home: Home }) => {
               today={today}
               timeZone={week.timezone}
               rows={rows}
+              markers={cellMarkers}
+              shiftWarnings={shiftWarnings}
               selfMemberId={memberId}
               editable={isAdmin}
               onAdd={onAdd}
@@ -410,6 +425,8 @@ const HomeWeek = ({ home }: { home: Home }) => {
               today={today}
               timeZone={week.timezone}
               rows={rows}
+              markers={cellMarkers}
+              shiftWarnings={shiftWarnings}
               selectedDay={selectedDay}
               onSelectDay={(index) => setPickedDay({ weekStart, index })}
               selfMemberId={memberId}

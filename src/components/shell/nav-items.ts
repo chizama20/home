@@ -1,6 +1,7 @@
 import {
   CalendarCheckIcon,
   CalendarDaysIcon,
+  CalendarPlusIcon,
   ClockIcon,
   HeartHandshakeIcon,
   LayoutDashboardIcon,
@@ -24,6 +25,13 @@ export type NavItem = {
   activeOn: readonly OrgSection[];
 };
 
+// A count on a rail item or tab: `text` is what shows ("3", "99+"),
+// `label` what screen readers hear after the item's name ("3 pending
+// requests").
+export type NavBadge = { text: string; label: string };
+
+export type NavBadges = Partial<Record<OrgSection, NavBadge>>;
+
 const item = (section: OrgSection, label: string, icon: LucideIcon): NavItem => ({
   section,
   label,
@@ -34,7 +42,9 @@ const item = (section: OrgSection, label: string, icon: LucideIcon): NavItem => 
 const NAV_ITEMS: Record<OrgSection, NavItem> = {
   dash: item("dash", "Dash", LayoutDashboardIcon),
   shifts: item("shifts", "Shifts", CalendarDaysIcon),
-  "my-shifts": item("my-shifts", "My shifts", CalendarCheckIcon),
+  // Admins reach Open shifts from My shifts, which stays lit there.
+  "my-shifts": { ...item("my-shifts", "My shifts", CalendarCheckIcon), activeOn: ["my-shifts", "open-shifts"] },
+  "open-shifts": item("open-shifts", "Open shifts", CalendarPlusIcon),
   time: item("time", "Time", ClockIcon),
   residents: item("residents", "Residents", HeartHandshakeIcon),
   team: item("team", "Team", UsersIcon),
@@ -42,13 +52,13 @@ const NAV_ITEMS: Record<OrgSection, NavItem> = {
 };
 
 // Staff get one Shifts item that opens on their own shifts (PLAN.md §7:
-// "Staff: my shifts, open shifts"); the home's week is a tap away inside it
-// (ShiftsViewSwitch), and it stays lit on both pages.
+// "Staff: my shifts, open shifts"); open shifts and the home's week are a
+// tap away inside it (ShiftsViewSwitch), and it stays lit on all three.
 const STAFF_SHIFTS: NavItem = {
   section: "my-shifts",
   label: "Shifts",
   icon: CalendarDaysIcon,
-  activeOn: ["my-shifts", "shifts"],
+  activeOn: ["my-shifts", "open-shifts", "shifts"],
 };
 
 // Rail order per role (PLAN.md §7). Admins get the week builder, with My

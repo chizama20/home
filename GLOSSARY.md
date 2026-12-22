@@ -115,12 +115,62 @@ A Member asking for Time Off. An Admin approves or denies it. It is a pending ti
 _Avoid_: bare "pending" (say "pending time-off request"), leave request, PTO request
 
 **Requests Inbox**:
-The one place an Admin answers what Staff have asked for: Shift Requests and Time-Off Requests together, soonest first.
+The one place an Admin answers what Staff have asked for: Shift Requests, Time-Off Requests and Correction Requests together, soonest first.
 _Avoid_: approval queue (in UI copy), tasks, to-dos
 
 **Coverage Gap**:
 A stretch of time when a Home would have no one assigned to a Shift, shown to an Admin before they approve Time Off that would cause it. It reflects the licensing reading that a Home always needs at least one direct care staff on duty.
 _Avoid_: understaffed (implies a headcount rule), hole, short-staffed
+
+## Time clock
+
+**Punch**:
+One stretch of work by one Member at one Home: when they clocked in and, once it ends, when they clocked out. Clocking in and out records the moment it happens, from the server's clock. The one time a person enters themselves is when they left after a Missed Clock-out, and an Admin always checks that. A Punch is usually tied to the Shift it was worked for, but stays a separate record: the Shift is the plan, the Punch is what happened. Hours are exactly the punched time, with no rounding, breaks or sleep time taken off.
+_Avoid_: timesheet (that's a pay period's hours, Step 9), time card, entry, attendance, shift (for the worked time)
+
+**Clock In**:
+Starting a Punch. A Member does it for themselves, and it ties to their current or next Shift when one is in its Clock-In Window.
+_Avoid_: sign in, check in, punch in (in UI copy)
+
+**Clock-In Window**:
+The time before a Shift starts when its Member may already Clock In: 15 minutes. Clocking in after the start is always allowed and is marked Late.
+_Avoid_: grace period, early window (in UI copy)
+
+**Clock Out**:
+Ending an Open Punch. Only the Member does it themselves; an Admin instead sets the clock-out time, with a note.
+_Avoid_: sign out, check out, punch out (in UI copy)
+
+**Open Punch**:
+A Punch with a clock-in and no clock-out yet: the Member is clocked in now. A Member has at most one at a time across every Home, so nobody counts as on duty in two places at once.
+_Avoid_: active punch, live punch, running shift
+
+**Late**:
+A mark on a Shift's first Punch when the clock-in came 5 minutes or more after the Shift started. It records what happened; it never blocks anyone or changes their hours.
+_Avoid_: tardy, no-show (that's a Shift with no Punch at all)
+
+**Unscheduled Punch**:
+A Punch not tied to any Shift, made when someone clocks in without being on the schedule (a call-in or a hold-over). The Member picks the Home, and Admins see it marked for review.
+_Avoid_: extra shift, off-schedule shift, ad-hoc punch
+
+**Missed Clock-out**:
+An Open Punch still open well after it should have ended: 30 minutes after its Shift ends, or 12 hours after clock-in for an Unscheduled Punch. The person and the Admins are told, but the Punch is never closed for them: a person always says when it really ended.
+_Avoid_: auto clock-out, forgotten punch, stale punch
+
+**Who's On Now**:
+The Admin's view of one Home at this moment: who is clocked in there, who should be (their Shift has started) but isn't, and any Missed Clock-outs.
+_Avoid_: roster, attendance, live staff
+
+**Punch Edit**:
+An Admin changing a Punch's times, Home or Shift, setting its clock-out, adding a forgotten Punch, or Voiding one. Each needs a short note saying why, seen only by Admins, and the Punch keeps its original times and every change. The Member is told their hours changed, but never sees the note.
+_Avoid_: adjustment, override, timesheet edit
+
+**Correction Request**:
+A Member telling an Admin a Punch is wrong, through the Requests Inbox: either saying when they left after a Missed Clock-out, or asking for a fix to a finished Punch's times. Staff never edit Punches themselves. A reported leaving time counts straight away and waits for an Admin to confirm or change it; a fix changes nothing until approved. It has no time limit: it waits until answered.
+_Avoid_: dispute, edit request, bare "pending" (say "pending correction request"); "Ask for a fix" is the button, not the term
+
+**Void**:
+Cancelling a Punch that shouldn't count, such as a clock-in by mistake. The Punch is kept, marked void, with who did it and why; it no longer counts toward hours. Punches are never deleted, and are kept at least three years.
+_Avoid_: delete, remove (in records), cancel
 
 ## Records
 
