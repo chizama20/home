@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import { addLocalDays, zonedWallToUtc } from "../../../../convex/lib/localTime";
 import type { Id } from "../../../../convex/_generated/dataModel";
-import { buildWeekRows, isEmptyWeek, OPEN_ROW_KEY, type WeekInput, type WeekShift } from "./week-layout";
+import {
+  buildWeekRows,
+  isEmptyWeek,
+  OPEN_ROW_KEY,
+  selfFirst,
+  type WeekInput,
+  type WeekShift,
+} from "./week-layout";
 
 const TZ = "America/Detroit";
 const START = "2026-12-20"; // a Sunday
@@ -152,5 +159,18 @@ describe("isEmptyWeek", () => {
         continuing: [shift(jo, ["2026-12-19", "23:00"], [days[0], "07:00"])],
       }),
     ).toBe(false);
+  });
+});
+
+describe("selfFirst", () => {
+  it("moves the viewer's row to the top and keeps the rest in order", () => {
+    const rows = buildWeekRows(week({}), true);
+    expect(rows.map((r) => r.key)).toEqual([OPEN_ROW_KEY, jo, kim]);
+    expect(selfFirst(rows, kim).map((r) => r.key)).toEqual([kim, OPEN_ROW_KEY, jo]);
+  });
+
+  it("leaves the rows alone when the viewer has no row", () => {
+    const rows = buildWeekRows(week({}), false);
+    expect(selfFirst(rows, "m_other" as Id<"members">).map((r) => r.key)).toEqual([jo, kim]);
   });
 });

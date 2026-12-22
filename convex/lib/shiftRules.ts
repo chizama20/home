@@ -35,6 +35,13 @@ export function latestShiftEnd(
   return resolveWallTime(addLocalDays(date, MAX_SHIFT_DAYS), startTime, timeZone).ms;
 }
 
+// Shifts one home-week can hold for listWeek, copyWeek and publishWeek (the
+// UI reads it too, e.g. "more than 500 shifts"). A home runs ~3 shifts a day
+// (~21 a week). copyWeek's cost per shift is at most 1 member read, 2
+// overlap index ranges, 1 insert and 1 audit row, so 500 shifts is ~1,500
+// index ranges (limit 4,096) and ~1,000 writes (limit 16,000).
+export const MAX_SHIFTS_PER_HOME_WEEK = 500;
+
 export const SHIFT_NOTE_MAX = 500;
 
 // Error message for an invalid note, or null when valid. Expects the note

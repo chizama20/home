@@ -9,12 +9,12 @@
 
 | | |
 |---|---|
-| **Current step** | **Step 6 — Shifts** · 6a ✅ done; 6b publish + notify next |
-| **Next action** | 6b: backend-demon builds `publishWeek` (refuse needs-new-time), `shifts.mine`, `notifications`, publish email digest (no PHI) → review → UI |
+| **Current step** | **Step 6 — Shifts** · 6a ✅ · 6b ✅ · 6c backend done (reviewed, fixes applied) → 6c screens; Step 7 plan final (7a availability → 7b time off) |
+| **Next action** | frontend-god builds 6c screens (open shifts list, Request / Can't make it, admin Requests queue on Dash) → review → click-through → commit; then backend-demon builds 7a |
 | **Branch** | `develop` |
-| **Last commit** | `7c5846a` Step 5 done + Step 6 Phase 0 docs |
+| **Last commit** | `37f70e4` Step 6a shifts model and week grid |
 | **Blocked on** | nothing |
-| **Last updated** | Dec 20, 2026 |
+| **Last updated** | Dec 22, 2026 |
 
 ---
 
@@ -29,8 +29,8 @@
 | 4 | Org approval + pending screen | ✅ Done — `5a1e699` (backend), `01ad81f` (UI) |
 | 5 | Team and invites | ✅ Done — 5.0 `a364e09`/`f1aa375` · 5.1 `eefd939` · 5.2 `6d9f9b9` · 5.3 org picker · click-throughs passed (Baba, Dec 21) |
 | 6a | Shifts — model and week grid | ✅ Done — click-through passed (Baba, Dec 21) |
-| 6b | Shifts — publish and notify | 🔨 **Next** |
-| 6c | Shifts — open shifts and requests | ⬜ |
+| 6b | Shifts — publish and notify | ✅ Done — click-through passed (Baba, Dec 22) |
+| 6c | Shifts — open shifts and requests | 🔨 Backend done; screens next |
 | 7 | Availability and time off | ⬜ |
 | 8 | Time clock | ⬜ |
 | 9 | Timesheets | ⬜ |
@@ -524,8 +524,9 @@ Admin and Staff only. Manager comes later.
 | `auditLog` | 3 | orgId, actorId, action, table, docId, before?, after? | `by_orgId` |
 | `platformAdmins` | 4 | userId | `by_userId` |
 | `invites` | 5 | orgId, email (normalized), role, primaryHomeId?, firstName?, status (pending/accepted/revoked; expiry derived), tokenHash, expiresAt, invitedBy, lastSentAt, sendCount, acceptedAt?, acceptedBy?, revokedAt?, revokedBy? | `by_orgId`, `by_tokenHash`, `by_orgId_and_status`, `by_orgId_and_email_and_status` |
-| `shifts` | 6 | orgId, homeId, memberId?, startsAt, endsAt, status, note?, publishedAt? | `by_orgId_and_startsAt`, `by_homeId_and_startsAt`, `by_memberId_and_startsAt` |
-| `shiftRequests` | 6 | orgId, type, shiftId, requesterId, targetMemberId?, status, decidedBy? | `by_orgId_and_status`, `by_shiftId` |
+| `shifts` | 6 | orgId, homeId, memberId?, startsAt, endsAt, status, note?, publishedAt?, needsNewTime?, createdBy, updatedAt | `by_orgId_and_startsAt`, `by_homeId_and_startsAt`, `by_homeId_and_endsAt`, `by_memberId_and_startsAt` |
+| `notifications` | 6 | orgId, memberId, kind, homeId?, weekDate?, startsAt?, endsAt?, readAt? (ids, dates and instants only — text rendered at read/send time) | `by_orgId`, `by_memberId`, `by_memberId_and_readAt` |
+| `shiftRequests` | 6 | orgId, kind (claim\|drop), shiftId, requesterId, homeId, startsAt, endsAt, status (pending\|approved\|denied\|cancelled\|expired), closedBecause?, reason? (≤200, never emailed/audited), decidedBy?, decidedAt? | compound indexes starting with `orgId` (no literal `by_orgId`), plus by shift, requester and decidedAt; `shifts.by_orgId_and_status_and_memberId_and_startsAt` for open shifts |
 | `availability` | 7 | orgId, memberId, weekday, startMin, endMin, kind | `by_memberId` |
 | `timeOff` | 7 | orgId, memberId, startsAt, endsAt, reason?, status, decidedBy? | `by_orgId_and_status`, `by_memberId_and_startsAt` |
 | `punches` | 8 | orgId, homeId, memberId, shiftId?, clockInAt, clockOutAt?, editedBy?, editNote? | `by_memberId_and_clockInAt`, `by_orgId_and_clockInAt`, `by_shiftId` |
@@ -777,6 +778,24 @@ convex/  orgs  homes  members  invites  platform  shifts  shiftRequests  availab
 | Dec 21, 2026 | Copy last week: preview shows source/target counts; the copy carries the confirmed target count so a double-click or stale confirm is refused |
 | Dec 21, 2026 | Week grid: multi-day shifts are chips on their start day with "All day"/"Until 7a" markers on later days (not spanning bars); drafts are dashed; Back steps through weeks; new shifts default to 7:00 AM–3:00 PM (templates later) |
 | Dec 21, 2026 | Shift person picker offers every active member, grouped "At this home" / "Other homes" (covering from another home is normal) |
+| Dec 22, 2026 | Publish: preview ("Publish 21 shifts? 8 people will be notified") then publish with the confirmed draft count (stale confirm/double-click → `CONFLICT`); needs-new-time drafts are skipped; a repeat confirm is refused (nothing is ever published twice); one audit row per shift |
+| Dec 22, 2026 | Publishing a past week publishes silently — only shifts that haven't ended notify anyone; no notices for the admin's own edits, note-only edits, drafts or ended shifts |
+| Dec 22, 2026 | Edits to published shifts always create an in-app notice; the checkbox is "Email staff about this change" (shown only when the shift starts within 7 days, rolling from now) |
+| Dec 22, 2026 | Publish digest lists the person's upcoming published shifts at that home that week (no 7-day window); email and notification links open My shifts (`/<slug>/my-shifts?week=…`), which covers every home |
+| Dec 22, 2026 | Notification rows keep times (not `shiftId`) so removed/reassigned shifts still read correctly; marking read is the person's own inbox state and writes no audit row (exception to §6 "every write audited") |
+| Dec 22, 2026 | Schedule emails: verified addresses only, member still active and org approved at send time; 20/h per person, 300/h per org (revisit at launch) |
+| Dec 22, 2026 | Staff nav: one "Shifts" tab that opens on My shifts, with a link to the home's week; open shifts (6c) sit one tap from My shifts. Admins: "Shifts" is the home grid; My shifts is in the rail and the account menu (5-tab max) |
+| Dec 22, 2026 | "Email <name> about this change" shows above Save only when an email would actually go out (supersedes §9a "More options" placement); the UI always sends an explicit notify value |
+| Dec 22, 2026 | Notification badge clears on clicking a notice or "Mark all as read", not on opening the bell |
+| Dec 22, 2026 | Step 7 availability: hourly free ranges per weekday (overnight allowed, "Add hours" for more, "All day" one tap); no approval, audited; admins can edit; stored as wall-clock minutes in the primary home's zone |
+| Dec 22, 2026 | Availability can be changed from a future date ("from Jan 5 …"); editing applies now by default, "Starts on" behind More options |
+| Dec 22, 2026 | Not being scheduled is not time off — nothing is recorded for unscheduled days. Time off is a separate, basic request (whole days by default, hours behind More options; max 60 days; no types/blackouts/caps) |
+| Dec 22, 2026 | Scheduling warns, never blocks, on unavailable times or approved time off ("Assign anyway"); approving time off opens the person's overlapping shifts ("Keep assigned" behind More options); staff can't claim open shifts during their own approved time off |
+| Dec 22, 2026 | Admins get one Requests inbox (shift claims/drops + time off); emailed on new time-off requests (no note text); approve dialog warns if a home would have no staff on duty |
+| Dec 22, 2026 | 6c requests: a pending request still waiting when its shift starts is closed as expired (a drop's requester is told they're still on the shift); admin edits settle requests (direct assign approves the assignee's claim and denies the others, opening approves the drop, time/home change or removal cancels) and people whose request was closed are told in-app |
+| Dec 22, 2026 | Request emails only when someone's schedule changes or they must still show up (claim approved, drop approved, drop denied); a denied claim is in-app only. Admins get an in-app notice for new drops starting within 7 days. Caps: 20 pending per person, 50 claims per shift |
+| Dec 22, 2026 | Open shifts for staff are an upcoming list across all homes (not by week), each marked "You're working then" when it clashes |
+| Dec 22, 2026 | Step 7: admins can't enter pre-approved time off in v1; a time-off request may carry a short optional note (behind More options, admins only, never emailed); availability is picked in whole and half hours (server accepts 15-minute steps) |
 | Dec 12, 2026 | Org status machine: pending→approved/rejected · rejected→approved (platform) · rejected→pending (org admin `resubmit`) · approved→suspended · suspended→approved (`reinstate`); everything else `CONFLICT` |
 
 ---
@@ -856,7 +875,10 @@ Findings from reviews, parked under the step that fixes them.
 - [ ] "Other homes" picker list throws to the error boundary on failure (same as Team) → inline error
 - [ ] Shift `remove` is a hard delete: Step 8 punches must refuse deleting a shift with punches, or switch to soft delete
 - [ ] `listWeek` hook keep-previous-week logic untested (edge-runtime Vitest has no hook tests) → extract to a pure function or add a DOM test env
-- [ ] 6b `publishWeek` must refuse/skip shifts that still need a new time; 6c claim approval must call `findOverlappingShift`
+- [x] 6b `publishWeek` skips shifts that still need a new time
+- [ ] 6c claim approval must call `findOverlappingShift`; 6c adds the `requestDecided` notification kind on the same email path
+- [ ] Notifications cleanup: cron deleting read rows older than ~90 days; paging for `notifications.list`; maybe coalesce repeated change emails for one shift (Later)
+- [ ] Org schedule-email cap (300/h) silently skips digests for very large orgs — revisit at launch
 
 ## 13. Later backlog
 
@@ -874,6 +896,7 @@ Newest first. One or two lines per session.
 
 - **Dec 21, 2026** — 5.3 org picker built (`/` routing + picker, last org per person per device via shared `device-storage`, Switch organization in the account menu, `/onboarding/home?org=`); `users.current` returns `userId`. Reviewed APPROVE WITH CHANGES; all fixes applied; committed. **Step 5 ✅.** Step 6 Phase 0: research (`docs/step-6-phase0-research.md`), Baba's defaults logged (max shift length 7 days), domain model drafted, grilling round 1 asked.
 - **Dec 21, 2026** — Step 6a: plan confirmed; `localTime` Intl helper (fuzzed vs Temporal), `shifts` table, week start setting, add/edit/delete with 4-day max (wall-time rule) and cross-home overlap check, copy last week (preview + count-guarded confirm), continuing shifts, deactivation opens future shifts in batches, archive blocked by unfinished shifts; week grid (desktop) + day list (375px), simple-first add dialog, staff read-only. Backend and UI each reviewed APPROVE WITH CHANGES; all fixes applied; 604 tests; click-through passed. **6a ✅.**
+- **Dec 22, 2026** — Pushed Steps 3–6a. Step 6b: publish preview + count-guarded publish, live edits with "Email <name> about this change", `notifications` (bell, mark read), email digest/changes (no PHI), My shifts, staff "Shifts" tab opening on My shifts. Shared `notificationRules` used by server and UI. Reviewed backend + UI, fixes applied, click-through passed. **6b ✅.** In parallel (Baba: speed over usage): 6c backend (claim/drop, admin queue, stored expiry, `unassignShift`, open shifts upcoming list) built + reviewed + fixed; Step 7 research, decisions, domain model, pre-build review → split 7a/7b. 745 tests.
 - **Dec 20, 2026** — 5.2 team management: `members.list/setRole/deactivate/reactivate`, last-admin guard (OCC reasoning + three-admin `take(2)` test), reactivate revokes that email's pending invites, `orgs.myEndedMemberships`; Team page Active/Deactivated tabs, row actions, self-action redirects (no error flash, verified against Convex client), access-ended screen at `/`. Backend and UI each reviewed APPROVE WITH CHANGES, all fixes applied. 414 tests. Committed.
 - **Dec 20, 2026** — 5.1 invites: backend (invites table, `invites.*`, `inviteLinks.preview`/`accept`, rate limits, audit) reviewed twice + fixed; UI (Team invites, `/invite/[token]`, sign-up mask hint) reviewed — APPROVE WITH CHANGES, all fixes applied (live-list Resend, "Go to Dash", `pickInviteView` + tests, shared token pattern). Google sign-in refused for unverified emails. 355 tests. Committed.
 - **Dec 20, 2026** — 5.0 auth hardening built: `@convex-dev/auth` 0.0.100 (bug A/B regression tests), OTP verify + reset (8 digits, 15 min), lowercase emails, Google `email_verified`, Resend component + rate limiter (`authCodeRequest` 5/h, `authEmail` 10/h, global 100/h), hourly email cleanup, `RATE_LIMITED`, dev-only code logging; UI: code step, forgot password, `redirectTo` + `safeRedirect`, session-ended redirect. senior-architect APPROVE WITH CHANGES on backend, all fixes applied. 237 tests. UI not yet reviewed or clicked through.

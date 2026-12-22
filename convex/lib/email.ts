@@ -9,7 +9,14 @@ import { env, type ActionCtx, type MutationCtx } from "../_generated/server";
 import { normalizeEmail } from "./emailAddress";
 import { INVITE_TTL_DAYS } from "./inviteRules";
 import { rateLimitedError } from "./errors";
+import {
+  noticeText,
+  schedulePostedSentence,
+  type NoticeHome,
+  type ShiftNotice,
+} from "./notificationText";
 import { rateLimiter } from "./rateLimits";
+import { formatShiftWhen } from "./shiftFormat";
 
 // Resend's shared sender; only accepted in test mode. Set EMAIL_FROM once a
 // sending domain is verified.
@@ -243,11 +250,11 @@ export type InviteEmail = {
 // The invite link. Built from SITE_URL, never from a request Host header
 // (research §3.2, OWASP).
 function inviteLink(token: string): string {
-  const siteUrl = env.SITE_URL;
-  if (siteUrl === undefined || siteUrl === "") {
+  const base = siteUrl();
+  if (base === null) {
     throw new Error("SITE_URL is not set; invite links can't be built");
   }
-  return `${siteUrl.replace(/\/+$/, "")}/invite/${token}`;
+  return `${base}/invite/${token}`;
 }
 
 function inviteEmailContent(
@@ -296,4 +303,137 @@ export async function sendInviteEmail(
     ...inviteEmailContent(invite, link),
     idempotencyKey: `invite:${invite.inviteId}:${invite.sendCount}`,
   });
+}
+
+// SITE_URL without trailing slashes, or null when unset.
+function siteUrl(): string | null {
+  const value = env.SITE_URL;
+  return value === undefined || value === "" ? null : value.replace(/\/+$/, "");
+}
+
+// The My shifts link in schedule emails (the same page in-app notices
+// open). `weekDate` is any local day of the week to open.
+function myShiftsLink(orgSlug: string, weekDate: string, base: string): string {
+  return `${base}/${orgSlug}/my-shifts?week=${weekDate}`;
+}
+
+// Publish digest: the member's published shifts at one home that week.
+// Prints only the home name, dates and times (never a note, never resident
+// data).
+function scheduleDigestContent(
+  home: NoticeHome,
+  weekStartDate: string,
+  shifts: { startsAt: number; endsAt: number }[],
+  link: string,
+): { subject: string; text: string } {
+  const sentence = schedulePostedSentence(weekStartDate, home.name);
+  return {
+    subject: sentence,
+    text: [
+      `${sentence}:`,
+      "",
+      ...shifts.map((s) => formatShiftWhen(s.startsAt, s.endsAt, home.timezone)),
+      "",
+      "See your shifts:",
+      link,
+      "",
+      "Home",
+    ].join("\n"),
+  };
+}
+
+function shiftNoticeSubject(notice: ShiftNotice, homeName: string): string {
+  if (notice.kind === "requestDecided") {
+    return notice.outcome === "approved"
+      ? `Shift request approved at ${homeName}`
+      : `Shift request not approved at ${homeName}`;
+  }
+  return notice.kind === "shiftAssigned"
+    ? `New shift at ${homeName}`
+    : `Schedule change at ${homeName}`;
+}
+
+// Assignment/edit/removal notice or a request's answer: the same one line
+// the app shows (never a note or a request's reason).
+function shiftChangeContent(
+  notice: ShiftNotice,
+  home: NoticeHome,
+  link: string,
+): { subject: string; text: string } {
+  return {
+    subject: shiftNoticeSubject(notice, home.name),
+    text: [noticeText(notice, home).body, "", "See your shifts:", link, "", "Home"].join("\n"),
+  };
+}
+
+export type ScheduleEmail = {
+  orgId: Id<"orgs">;
+  orgSlug: string;
+  memberId: Id<"members">;
+  // Normalized, verified.
+  to: string;
+  home: NoticeHome;
+  // One email per notification row: the key is "notification:<id>".
+  notificationId: Id<"notifications">;
+} & (
+  | {
+      kind: "shiftsPublished";
+      weekStartDate: string;
+      shifts: { startsAt: number; endsAt: number }[];
+    }
+  | (ShiftNotice & { weekDate: string })
+);
+
+// Enqueues one schedule email in the calling mutation's transaction, or
+// skips it. Best effort: the in-app notification is the record, so a skip
+// never throws. Skipped (warned, without the address or body) when Resend
+// can't deliver it (no API key, or test mode with a real address; with the
+// dev gate on, only the subject is logged), when SITE_URL is unset (an
+// error: a misconfigured deployment), or when the per-org or per-member rate
+// limit is spent. Returns whether it was enqueued.
+export async function sendScheduleEmail(
+  ctx: MutationCtx,
+  email: ScheduleEmail,
+): Promise<boolean> {
+  const base = siteUrl();
+  if (base === null) {
+    console.error("Schedule email not sent: SITE_URL is not set");
+    return false;
+  }
+  const content =
+    email.kind === "shiftsPublished"
+      ? scheduleDigestContent(
+          email.home,
+          email.weekStartDate,
+          email.shifts,
+          myShiftsLink(email.orgSlug, email.weekStartDate, base),
+        )
+      : shiftChangeContent(email, email.home, myShiftsLink(email.orgSlug, email.weekDate, base));
+
+  const delivery = deliveryFor(email.to, resendTestMode());
+  if (!delivery.deliverable) {
+    if (delivery.devLogging) {
+      console.log(`[DEV_LOG_AUTH_LINKS] schedule email not sent (test mode): ${content.subject}`);
+    } else {
+      console.warn("Schedule email not sent: Resend can't deliver it (no API key, or test mode)");
+    }
+    return false;
+  }
+  // The org cap first, so a send it refuses doesn't spend the member's token.
+  for (const [limit, key] of [
+    ["shiftEmailOrg", email.orgId],
+    ["shiftEmailMember", email.memberId],
+  ] as const) {
+    const { ok } = await rateLimiter.limit(ctx, limit, { key });
+    if (!ok) {
+      console.warn(`Schedule email not sent: ${limit} rate limit`);
+      return false;
+    }
+  }
+  await enqueue(ctx, delivery, {
+    to: email.to,
+    ...content,
+    idempotencyKey: `notification:${email.notificationId}`,
+  });
+  return true;
 }

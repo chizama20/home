@@ -22,13 +22,16 @@ import {
 } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import type { Home } from "@/features/homes/api/use-homes";
+import { useCurrentOrg } from "@/features/orgs/components/current-org-provider";
 import { useMembers } from "@/features/team/api/use-members";
+import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { localDateString } from "../../../../convex/lib/localTime";
 import { SHIFT_NOTE_MAX } from "../../../../convex/lib/shiftRules";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { useSaveShift } from "../api/use-save-shift";
 import type { Week } from "../api/use-week";
+import { changeNotice, NO_NOTICE, notifiedText } from "../lib/notify-window";
 import { personName, shortDate } from "../lib/shift-format";
 import {
   checkPerson,
@@ -44,6 +47,10 @@ import {
 } from "../lib/shift-form";
 import type { WeekShift } from "../lib/week-layout";
 import { DeleteShiftDialog } from "./delete-shift-dialog";
+import { NotifyOption } from "./notify-option";
+
+// Re-read the clock each minute for the 7-day email window.
+const CLOCK_TICK_MS = 60_000;
 
 // What the dialog opens on.
 // - add from a cell: person and day are known; only the times are asked.
@@ -74,6 +81,9 @@ interface ShiftDialogProps {
 // its target, so it starts fresh each time; on failure it stays open with
 // the person's input. It can't be dismissed while saving. A double booking
 // shows the server's message, which names the clashing shift and home.
+// Editing a published shift that reaches someone names them above Save:
+// "Email Jo Park about this change" (on by default) when it starts within
+// 7 days, else that they'll see it in the app.
 export const ShiftDialog = ({
   target,
   open,
@@ -110,8 +120,8 @@ export const ShiftDialog = ({
           isPending={isPending}
           startRef={startRef}
           memberRef={memberRef}
-          onSubmit={async (args, shiftId) => {
-            await saveShift(home._id, args, shiftId);
+          onSubmit={async (args, shiftId, notify) => {
+            await saveShift(home._id, args, shiftId, notify);
           }}
           onDone={(text) => {
             onDone(text);
@@ -134,7 +144,11 @@ interface ShiftFormProps {
   isPending: boolean;
   startRef: RefObject<HTMLInputElement | null>;
   memberRef: RefObject<HTMLSelectElement | null>;
-  onSubmit: (args: ReturnType<typeof toShiftArgs>, shiftId?: Id<"shifts">) => Promise<void>;
+  onSubmit: (
+    args: ReturnType<typeof toShiftArgs>,
+    shiftId: Id<"shifts"> | undefined,
+    notify: boolean,
+  ) => Promise<void>;
   onDone: (text: string) => void;
   onDeletingChange: (deleting: boolean) => void;
 }
@@ -169,6 +183,8 @@ const ShiftForm = ({
   // Everyone active in the org, for the person picker. Loads while the
   // dialog is open (the form only mounts then); capped by the server.
   const { data: activeMembers } = useMembers("active");
+  const { memberId: selfMemberId } = useCurrentOrg();
+  const now = useNow(CLOCK_TICK_MS);
 
   const [values, setValues] = useState<ShiftFormValues>(() => initialValues(target, tz));
   const [moreOpen, setMoreOpen] = useState(
@@ -176,6 +192,7 @@ const ShiftForm = ({
   );
   const [error, setError] = useState<FieldError | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [notify, setNotify] = useState(true);
 
   const dateRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLInputElement>(null);
@@ -205,7 +222,7 @@ const ShiftForm = ({
   const elsewhere = (activeMembers?.members ?? [])
     .filter((m) => !hereIds.has(m._id))
     .map((m) => ({ _id: m._id, name: m.name ?? m.email }));
-  const nameOf = (memberId: string | null | undefined) =>
+  const nameOf = (memberId: string | null | undefined): string =>
     memberId == null || memberId === OPEN_SHIFT
       ? "Open shift"
       : personName(
@@ -216,6 +233,27 @@ const ShiftForm = ({
   // The delete confirm names the shift as saved, not as edited.
   const savedWho = nameOf(editing?.memberId);
   const savedDate = editing ? localDateString(editing.startsAt, tz) : null;
+
+  // Who hears about this edit (published shifts only), as the form stands.
+  // Not the acting admin, and not a deactivated member. Every shift in the
+  // week is at this home, and the form keeps it there.
+  const canNotify = (memberId: string) =>
+    memberId !== selfMemberId && week.members.find((m) => m._id === memberId)?.active !== false;
+  const notice =
+    editing?.status === "published"
+      ? changeNotice(
+          { ...editing, homeId: home._id },
+          {
+            homeId: home._id,
+            memberId:
+              values.memberId === "" || values.memberId === OPEN_SHIFT ? null : values.memberId,
+            startsAt: check.ok ? check.startsAt : editing.startsAt,
+            endsAt: check.ok ? check.endsAt : editing.endsAt,
+          },
+          now,
+          canNotify,
+        )
+      : NO_NOTICE;
 
   const set = (field: ShiftFormField) => (value: string) => {
     setValues((prev) => ({ ...prev, [field]: value }));
@@ -241,14 +279,15 @@ const ShiftForm = ({
       showError(check.error);
       return;
     }
-    onSubmit(toShiftArgs(values), editing?._id).then(
+    const told = notifiedText(notice, nameOf);
+    onSubmit(toShiftArgs(values), editing?._id, notice.kind === "email" ? notify : false).then(
       () => {
         const day = shortDate(values.date);
         onDone(
           editing
             ? savedDate !== values.date
-              ? `Shift moved to ${day}.`
-              : "Shift saved."
+              ? `Shift moved to ${day}.${told}`
+              : `Shift saved.${told}`
             : values.memberId === OPEN_SHIFT
               ? `Open shift added on ${day}.`
               : `Shift added for ${who} on ${day}.`,
@@ -459,6 +498,15 @@ const ShiftForm = ({
         )}
       </div>
 
+      <NotifyOption
+        id="shift-notify"
+        notice={notice}
+        nameOf={nameOf}
+        checked={notify}
+        onCheckedChange={setNotify}
+        disabled={isPending}
+      />
+
       <DialogFooter>
         {editing && (
           <Button
@@ -489,11 +537,14 @@ const ShiftForm = ({
         <DeleteShiftDialog
           shift={editing}
           who={savedWho}
+          homeId={home._id}
           timeZone={tz}
+          nameOf={nameOf}
+          canNotify={canNotify}
           open={confirmDelete}
           onOpenChange={setConfirmDelete}
           onBusyChange={onDeletingChange}
-          onDeleted={() => onDone("Shift deleted.")}
+          onDeleted={(notified) => onDone(`Shift deleted.${notified}`)}
           finalFocus={deleteRef}
         />
       )}

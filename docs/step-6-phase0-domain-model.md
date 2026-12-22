@@ -86,7 +86,7 @@ Indexes: `by_homeId_and_startsAt` (week grid), `by_memberId_and_startsAt` (overl
 Indexes: `by_orgId_and_status` (admin queue, bounded), `by_shiftId_and_status`, `by_requesterId_and_status` (my requests).
 
 ### 3.4 `notifications` (new, 6b)
-`orgId, memberId, kind ("shiftsPublished" | "shiftChanged" | "shiftRemoved" | "requestDecided"), homeId?, shiftId?, weekStartDate?, readAt?` · index `by_memberId_and_readAt` (unread badge, bounded `take`). Text is rendered from the kind + ids at read time; rows hold no free text.
+`orgId, memberId, kind ("shiftsPublished" | "shiftAssigned" | "shiftChanged" | "shiftRemoved" | "requestDecided"), homeId?, weekDate?, startsAt?, endsAt?, readAt?` · indexes `by_orgId`, `by_memberId`, `by_memberId_and_readAt` (unread badge, bounded `take`). No `shiftId`: a removed or reassigned shift must still read correctly (*6b review*). Text is rendered from the kind + ids at read time; rows hold no free text.
 
 ---
 
@@ -119,7 +119,7 @@ No "unpublish" in v1 (delete or edit instead). Started shifts (`startsAt ≤ now
 - `copyWeek` (adminMutation) `{ homeId, fromDate, expectedTargetCount }` → `{ copied, openedDueToClash, needsNewTime, openedInactive }` — drafts, wall time +7 local days; `CONFLICT` if the target count changed since the preview (stops double-clicks); 500-shift cap per home-week.
 - `orgs.setWeekStartDay` (adminMutation).
 
-**6b** — `shifts.publishWeek` (adminMutation `{ homeId, weekStartDate }` → `{ published, notified }`), `shifts.mine` (orgQuery, published only, bounded range), `notifications.list` / `markRead` / `unreadCount` (orgQuery/orgMutation), email digest via the existing Resend helper, idempotency key `publish:<homeId>:<weekStartDate>:<publishedAt>:<memberId>`.
+**6b** (*as built*) — `shifts.publishWeekPreview` (adminQuery `{ homeId, date, now }` → `{ weekStartDate, draftCount, needsNewTimeCount, peopleToNotify, truncated }`), `shifts.publishWeek` (adminMutation `{ homeId, date, expectedDraftCount }` → `{ published, notified, skippedNeedsNewTime }`), `update`/`remove` take `notify?`, `shifts.mine` (orgQuery `{ date }`, published only, each home's own week), `notifications.list` / `unreadCount` / `markRead` / `markAllRead`, emails queued by a scheduled internal mutation with idempotency key `notification:<id>`; links open `/<slug>/my-shifts?week=…`.
 
 **6c** — `shiftRequests.claim` / `drop` / `cancel` (orgMutation, staff or admin acting for themselves), `approve` / `deny` (adminMutation, re-check everything at decision time), `queue` (adminQuery), `mine` (orgQuery). `shifts.openShifts` (orgQuery, published, not started, bounded).
 

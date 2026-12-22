@@ -3,21 +3,24 @@ import { ChevronLeftIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
-import { UserButton } from "@/features/auth/components/user-button";
+import { UserButton, type UserMenuLink } from "@/features/auth/components/user-button";
+import { NotificationBell } from "@/features/notifications/components/notification-bell";
 import { HomeSwitcher } from "./home-switcher";
 import { HeaderFrame } from "./shell-frame";
 
 interface AppHeaderProps {
   title: string;
   orgName: string;
-  settingsHref: string;
+  // Pages that don't fit in the phone tab bar, for the phone account menu.
+  menuLinks: readonly UserMenuLink[];
   // On sub-pages (Settings → Homes), the parent page to go back to.
   back?: { href: string; label: string };
 }
 
-// Page title and home switcher on every screen. On phones it also carries the
-// org name and the account menu, which live in the rail on wider screens.
-export const AppHeader = ({ title, orgName, settingsHref, back }: AppHeaderProps) => (
+// Page title, home switcher and notifications on every screen. On phones it
+// also carries the org name and the account menu, which live in the rail on
+// wider screens.
+export const AppHeader = ({ title, orgName, menuLinks, back }: AppHeaderProps) => (
   <HeaderFrame>
     <div className="flex min-w-0 items-center gap-1">
       {back && (
@@ -34,10 +37,11 @@ export const AppHeader = ({ title, orgName, settingsHref, back }: AppHeaderProps
         {title && <h1 className="truncate text-xl font-semibold">{title}</h1>}
       </div>
     </div>
-    <div className="flex shrink-0 items-center gap-2">
+    <div className="flex shrink-0 items-center gap-1 md:gap-2">
       <HomeSwitcher />
+      <NotificationBell />
       <div className="md:hidden">
-        <UserButton settingsHref={settingsHref} orgName={orgName} />
+        <UserButton links={menuLinks} orgName={orgName} />
       </div>
     </div>
   </HeaderFrame>

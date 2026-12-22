@@ -34,7 +34,9 @@ export type AppErrorField =
   | "startTime"
   | "endTime"
   | "endDate"
-  | "weekStartDay";
+  | "weekStartDay"
+  // A drop request's optional reason (Step 6c).
+  | "reason";
 
 export type AppErrorData = {
   code: AppErrorCode;

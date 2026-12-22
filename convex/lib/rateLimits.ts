@@ -30,4 +30,10 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   // so only successful accepts count. Guessing a 256-bit token isn't
   // feasible, so failed attempts don't need counting.
   inviteAccept: { kind: "token bucket", rate: 10, period: HOUR, capacity: 10 },
+  // Schedule emails (publish digests and shift-change notices, Step 6b),
+  // keyed by orgId: caps what one org's edits can cost in Resend quota. A
+  // limited email is skipped, never retried; the in-app notification stays.
+  shiftEmailOrg: { kind: "token bucket", rate: 300, period: HOUR, capacity: 300 },
+  // ...and keyed by memberId, so repeated edits can't flood one inbox.
+  shiftEmailMember: { kind: "token bucket", rate: 20, period: HOUR, capacity: 20 },
 });

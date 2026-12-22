@@ -2,6 +2,7 @@
 // the server and the UI. Free of server imports. Every instant is shown in
 // the zone passed in (the home's), never the device's.
 import {
+  formatMonthDay,
   formatShortDate,
   formatWallTime,
   formatWeekday,
@@ -9,8 +10,9 @@ import {
   localTimeString,
 } from "./localTime";
 
-// "2027-03-14" -> "Sun, Mar 14"; "07:00" -> "7:00 AM"; "2027-03-14" -> "Sun".
-export { formatShortDate, formatWallTime, formatWeekday };
+// "2027-03-14" -> "Sun, Mar 14" / "Mar 14"; "07:00" -> "7:00 AM";
+// "2027-03-14" -> "Sun".
+export { formatMonthDay, formatShortDate, formatWallTime, formatWeekday };
 
 // The wall-clock time of `ms` in `timeZone`: "7:00 AM".
 export function formatClock(ms: number, timeZone: string): string {
@@ -26,4 +28,16 @@ export function formatShiftRange(startsAt: number, endsAt: number, timeZone: str
   const endDate = localDateString(endsAt, timeZone);
   if (startDate === endDate) return `${start} – ${end}`;
   return `${formatWeekday(startDate)} ${start} – ${formatWeekday(endDate)} ${end}`;
+}
+
+// [startsAt, endsAt) with its start date, for lists and messages read out of
+// the week grid's context: "Mon, Mar 16, 7:00 AM – 3:00 PM", or
+// "Mon, Mar 16, 11:00 PM – Tue 7:00 AM" when it ends on another local day.
+export function formatShiftWhen(startsAt: number, endsAt: number, timeZone: string): string {
+  const startDate = localDateString(startsAt, timeZone);
+  const endDate = localDateString(endsAt, timeZone);
+  const end = formatClock(endsAt, timeZone);
+  return `${formatShortDate(startDate)}, ${formatClock(startsAt, timeZone)} – ${
+    startDate === endDate ? end : `${formatWeekday(endDate)} ${end}`
+  }`;
 }

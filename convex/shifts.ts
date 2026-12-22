@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { QueryCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { adminMutation, adminQuery, getOwned, orgQuery } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { appError } from "./lib/errors";
@@ -15,20 +15,19 @@ import {
   weekStartDate,
 } from "./lib/localTime";
 import {
+  MAX_SHIFTS_PER_HOME_WEEK,
   SHIFT_LOOKBACK_MS,
   latestShiftEnd,
   resolveShiftTimes,
   validateShiftNote,
 } from "./lib/shiftRules";
+import { createNotifications, isNotifiable, type NewNotice } from "./lib/notifications";
+import { publishedChangeNotices } from "./lib/notificationRules";
 import { formatShiftRange } from "./lib/shiftFormat";
 import { findOverlappingShift, shiftSnapshot } from "./lib/shifts";
+import { pendingRequestsOf, resolveRequestsAfterShiftChange } from "./lib/shiftRequests";
 import { shiftStatusValidator } from "./lib/validators";
 
-// Shifts one home-week can hold for listWeek and copyWeek. A home runs ~3
-// shifts a day (~21 a week). copyWeek's cost per shift is at most 1 member
-// read, 2 overlap index ranges, 1 insert and 1 audit row, so 500 shifts is
-// ~1,500 index ranges (limit 4,096) and ~1,000 writes (limit 16,000).
-const MAX_SHIFTS_PER_HOME_WEEK = 500;
 
 // Active members scanned for a home's roster rows; matches the Team page cap
 // (members.list).
@@ -344,17 +343,69 @@ export const create = adminMutation({
   },
 });
 
+// The notices for the people affected by an edit or removal (`after` null)
+// of a published shift, as lib/notificationRules.ts publishedChangeNotices
+// decides (Step 6b, PLAN.md §11 Dec 21): only active members other than the
+// acting admin (isNotifiable); email too when `notify` and the shift starts
+// within 7 days. The caller inserts them, with any request notices, in one
+// createNotifications call.
+async function publishedChangeNoticesFor(
+  ctx: MutationCtx & { orgId: Id<"orgs">; member: Doc<"members"> },
+  before: Doc<"shifts">,
+  after: { homeId: Id<"homes">; memberId?: Id<"members">; startsAt: number; endsAt: number } | null,
+  notify: boolean,
+): Promise<NewNotice[]> {
+  // A shift edit affects at most two people: the old and the new member.
+  const notifiable = new Set<Id<"members">>();
+  for (const memberId of [before.memberId, after?.memberId]) {
+    if (memberId !== undefined && (await isNotifiable(ctx, memberId))) notifiable.add(memberId);
+  }
+  return publishedChangeNotices(before, after, {
+    published: before.status === "published",
+    now: Date.now(),
+    notify,
+    canNotify: (memberId) => notifiable.has(memberId),
+  }).map(({ kind, memberId, shift, email }) => ({
+    kind,
+    memberId,
+    homeId: shift.homeId,
+    startsAt: shift.startsAt,
+    endsAt: shift.endsAt,
+    email,
+  }));
+}
+
+// What a published shift's audit row records about its change notices.
+function noticeAudit(notify: boolean, notices: NewNotice[]) {
+  return {
+    notify,
+    notifiedMemberIds: notices.map((n) => n.memberId),
+    emailMemberIds: notices.filter((n) => n.email).map((n) => n.memberId),
+  };
+}
+
+// Edits and removals of a published shift take `notify` (default true):
+// whether the people affected also get an email when the shift starts
+// within 7 days. They always get the in-app notification.
+const notifyArg = { notify: v.optional(v.boolean()) };
+
 // Replaces a shift's home, member, times and note with the form's values:
 // an omitted memberId opens the shift, an omitted note clears it. Status is
 // kept (a published shift's edit goes live at once, PLAN.md §11 Dec 21).
 // Admin only; started and past shifts can be edited too. Clears
 // needsNewTime. Same errors as create, plus NOT_FOUND for the shift. No
-// change: no write, no audit row.
+// change: no write, no audit row, no notification.
+// Published shift: notifies as publishedChangeNoticesFor describes; the
+// audit row's `after` records notify, notifiedMemberIds and emailMemberIds.
+// `notify` is ignored for drafts (staff can't see them). Pending shift
+// requests follow the change (lib/shiftRequests.ts
+// resolveRequestsAfterShiftChange, Step 6c).
 export const update = adminMutation({
-  args: { shiftId: v.id("shifts"), ...shiftFormFields },
+  args: { shiftId: v.id("shifts"), ...shiftFormFields, ...notifyArg },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { shiftId, ...form } = args;
+    const { shiftId, notify: notifyArgValue, ...form } = args;
+    const notify = notifyArgValue ?? true;
     const shift = await getOwned(ctx, "shifts", shiftId);
     const fields = await prepareShift(ctx, form, shift);
     const unchanged =
@@ -376,31 +427,49 @@ export const update = adminMutation({
       needsNewTime: undefined,
       updatedAt: Date.now(),
     });
-    const after = shiftSnapshot({ ...fields, status: shift.status });
+    const changeNotices = await publishedChangeNoticesFor(ctx, shift, fields, notify);
+    const requestNotices = await resolveRequestsAfterShiftChange(ctx, shift, fields, notify);
+    await createNotifications(ctx, [...changeNotices, ...requestNotices]);
     await writeAudit(ctx, {
       action: "shifts.update",
       table: "shifts",
       docId: shift._id,
       before: shiftSnapshot(shift),
-      // noteChanged: the note text itself is never audited.
-      after: fields.note === shift.note ? after : { ...after, noteChanged: true },
+      after: {
+        ...shiftSnapshot({ ...fields, status: shift.status }),
+        // noteChanged: the note text itself is never audited.
+        ...(fields.note === shift.note ? {} : { noteChanged: true }),
+        ...(shift.status === "published" ? noticeAudit(notify, changeNotices) : {}),
+      },
     });
     return null;
   },
 });
 
 // Deletes a shift, past or future. Admin only. NOT_FOUND for another org's.
+// Published shift: its member gets a shiftRemoved notification (and an
+// email when `notify`, default true, and it starts within 7 days), as
+// publishedChangeNoticesFor describes; the audit row's `after` records
+// notify, notifiedMemberIds and emailMemberIds. Its pending shift requests
+// are cancelled (Step 6c).
 export const remove = adminMutation({
-  args: { shiftId: v.id("shifts") },
+  args: { shiftId: v.id("shifts"), ...notifyArg },
   returns: v.null(),
   handler: async (ctx, args) => {
     const shift = await getOwned(ctx, "shifts", args.shiftId);
     await ctx.db.delete("shifts", shift._id);
+    const notify = args.notify ?? true;
+    const changeNotices = await publishedChangeNoticesFor(ctx, shift, null, notify);
+    const requestNotices = await resolveRequestsAfterShiftChange(ctx, shift, null, notify);
+    await createNotifications(ctx, [...changeNotices, ...requestNotices]);
     await writeAudit(ctx, {
       action: "shifts.remove",
       table: "shifts",
       docId: shift._id,
       before: shiftSnapshot(shift),
+      ...(shift.status === "published"
+        ? { after: noticeAudit(notify, changeNotices) }
+        : {}),
     });
     return null;
   },
@@ -618,5 +687,352 @@ export const copyWeek = adminMutation({
       if (openedBecause === "clash") summary.openedDueToClash++;
     }
     return summary;
+  },
+});
+
+type MemberCtx = OrgCtx & { org: Doc<"orgs">; member: Doc<"members"> };
+
+// What publishing one home-week would do. `date` is any local day of the
+// week. `ready`: drafts starting that week that can be published;
+// `needsNewTime`: drafts left out because copyWeek couldn't place their time
+// (placeholder times, PLAN.md §12 Step 6); `recipients`: the distinct
+// members to notify: on a `ready` shift that hasn't ended by `now`, active,
+// and not the caller (publishing a past week tells nobody). Only the first
+// 500 shifts of the week are considered; `truncated` says there are more
+// (publishWeek then refuses).
+async function publishPlan(ctx: MemberCtx, homeId: Id<"homes">, date: string, now: number) {
+  requireDateArg(date);
+  const home = await getSchedulableHome(ctx, homeId);
+  const startDate = weekStartDate(date, orgWeekStartDay(ctx.org));
+  const bounds = weekBounds(startDate, home.timezone);
+  const rows = await ctx.db
+    .query("shifts")
+    .withIndex("by_homeId_and_startsAt", (q) =>
+      q.eq("homeId", home._id).gte("startsAt", bounds[0]).lt("startsAt", bounds[7]),
+    )
+    .take(MAX_SHIFTS_PER_HOME_WEEK + 1);
+  const drafts = rows
+    .slice(0, MAX_SHIFTS_PER_HOME_WEEK)
+    .filter((s) => s.orgId === ctx.orgId && s.status === "draft");
+  const ready = drafts.filter((s) => s.needsNewTime !== true);
+  const recipients: Id<"members">[] = [];
+  const seen = new Set<Id<"members">>();
+  for (const shift of ready) {
+    if (shift.memberId === undefined || shift.endsAt <= now || seen.has(shift.memberId)) continue;
+    seen.add(shift.memberId);
+    if (await isNotifiable(ctx, shift.memberId)) recipients.push(shift.memberId);
+  }
+  return {
+    home,
+    weekStartDate: startDate,
+    ready,
+    needsNewTime: drafts.length - ready.length,
+    recipients,
+    truncated: rows.length > MAX_SHIFTS_PER_HOME_WEEK,
+  };
+}
+
+// For the "Publish week" confirm: "Publish 21 shifts? 8 people will be
+// notified." Admin only. `date` is any local day of the week (as listWeek);
+// `now` is the client's clock (rounded to the minute so the query stays
+// cached; queries can't read the clock), used only to leave people whose
+// shifts have all ended out of peopleToNotify.
+// draftCount: drafts publishWeek would publish (open ones included); pass
+// it back as publishWeek's expectedDraftCount. needsNewTimeCount: drafts it
+// will skip until they get a real time. peopleToNotify: distinct active
+// members on those drafts with a shift that hasn't ended, not counting the
+// caller. truncated: the week has over 500 shifts and publishWeek will
+// refuse. Errors: NOT_FOUND / VALIDATION homeId (other org / archived),
+// VALIDATION date.
+export const publishWeekPreview = adminQuery({
+  args: { homeId: v.id("homes"), date: v.string(), now: v.number() },
+  returns: v.object({
+    weekStartDate: v.string(),
+    draftCount: v.number(),
+    needsNewTimeCount: v.number(),
+    peopleToNotify: v.number(),
+    truncated: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const plan = await publishPlan(ctx, args.homeId, args.date, args.now);
+    return {
+      weekStartDate: plan.weekStartDate,
+      draftCount: plan.ready.length,
+      needsNewTimeCount: plan.needsNewTime,
+      peopleToNotify: plan.recipients.length,
+      truncated: plan.truncated,
+    };
+  },
+});
+
+// Publishes one home's week ("Publish week"). Admin only. `date` is any
+// local day of the week. Every draft starting that week becomes published
+// with one publishedAt, open and past shifts included; drafts that still
+// need a new time are skipped and counted, never published. Each member
+// with a newly published shift that hasn't ended (active, not the caller)
+// gets one shiftsPublished notification and one digest email listing their
+// upcoming published shifts at this home that week (PLAN.md §11, Dec 21).
+// `expectedDraftCount` is publishWeekPreview's draftCount, the number the
+// admin confirmed. If the week now has a different number of publishable
+// drafts, throws CONFLICT and publishes nothing: a double click (the second
+// sees 0) or a stale confirm can't publish what the admin didn't see. With
+// a matching count of 0 it writes nothing and returns zeros
+// (skippedNeedsNewTime still counts the skipped).
+// Audit: one shifts.publishWeek row per published shift (before
+// { status: "draft" }, after { status: "published", publishedAt }).
+// Errors: as publishWeekPreview, plus CONFLICT (count changed) and
+// VALIDATION when the week holds more than 500 shifts.
+export const publishWeek = adminMutation({
+  args: { homeId: v.id("homes"), date: v.string(), expectedDraftCount: v.number() },
+  returns: v.object({
+    published: v.number(),
+    notified: v.number(),
+    skippedNeedsNewTime: v.number(),
+  }),
+  handler: async (ctx, args) => {
+    const publishedAt = Date.now();
+    const plan = await publishPlan(ctx, args.homeId, args.date, publishedAt);
+    if (plan.truncated) {
+      throw appError(
+        "VALIDATION",
+        `A week with more than ${MAX_SHIFTS_PER_HOME_WEEK} shifts can't be published at once`,
+      );
+    }
+    if (plan.ready.length !== args.expectedDraftCount) {
+      throw appError(
+        "CONFLICT",
+        `The week of ${weekLabel(plan.weekStartDate)} has changed since you checked: it now has ${draftCount(plan.ready.length)} to publish. Review it and publish again.`,
+      );
+    }
+    if (plan.ready.length === 0) {
+      return { published: 0, notified: 0, skippedNeedsNewTime: plan.needsNewTime };
+    }
+    for (const shift of plan.ready) {
+      await ctx.db.patch("shifts", shift._id, {
+        status: "published",
+        publishedAt,
+        updatedAt: publishedAt,
+      });
+      await writeAudit(ctx, {
+        action: "shifts.publishWeek",
+        table: "shifts",
+        docId: shift._id,
+        before: { status: "draft" },
+        after: { status: "published", publishedAt },
+      });
+    }
+    await createNotifications(
+      ctx,
+      plan.recipients.map((memberId) => ({
+        kind: "shiftsPublished" as const,
+        memberId,
+        homeId: plan.home._id,
+        weekStartDate: plan.weekStartDate,
+        email: true,
+      })),
+    );
+    return {
+      published: plan.ready.length,
+      notified: plan.recipients.length,
+      skippedNeedsNewTime: plan.needsNewTime,
+    };
+  },
+});
+
+function draftCount(n: number): string {
+  return n === 0 ? "no draft shifts" : `${n} draft ${n === 1 ? "shift" : "shifts"}`;
+}
+
+// UTC offsets run from -12:00 to +14:00, so every zone's local midnight of a
+// date D falls in [D 00:00Z - 14 h, D 00:00Z + 12 h].
+const MAX_OFFSET_AHEAD_MS = 14 * 60 * 60 * 1000;
+const MAX_OFFSET_BEHIND_MS = 12 * 60 * 60 * 1000;
+
+// A shift on "My shifts".
+const myShiftFields = {
+  _id: v.id("shifts"),
+  homeId: v.id("homes"),
+  homeName: v.string(),
+  // The home's zone: format startsAt/endsAt in it (lib/shiftFormat.ts).
+  timezone: v.string(),
+  startsAt: v.number(),
+  endsAt: v.number(),
+  note: v.optional(v.string()),
+  // The caller's pending request about this shift, if any (Step 6c): a drop
+  // on My shifts ("Asked to drop · Cancel"), a claim on open shifts
+  // ("Requested · Cancel").
+  myRequestId: v.union(v.id("shiftRequests"), v.null()),
+};
+
+// The caller's pending requests by shift (at most MAX_PENDING_PER_MEMBER).
+async function myPendingByShift(ctx: MemberCtx) {
+  const pending = await pendingRequestsOf(ctx, ctx.member._id);
+  return new Map(pending.map((r) => [r.shiftId, r._id]));
+}
+
+// "My shifts": the caller's published shifts across every home in the org
+// for one week. Any member (staff and admins alike). `date` is any local day
+// of the week; the week (per the org's week start) is taken in each shift's
+// own home zone, so a shift is in it when its home-local start day is.
+// - `shifts`: starting this week, oldest first, with dayIndex into `days`.
+// - `continuing`: started before the week (in its home's zone) and still
+//   running at its start (an overnight from the last day of last week, a
+//   multi-day stay).
+// Drafts are never returned. Includes shifts at homes archived since.
+// `truncated` is true past 500 shifts in the week's range. VALIDATION for a
+// bad date.
+export const mine = orgQuery({
+  args: { date: v.string() },
+  returns: v.object({
+    weekStartDate: v.string(),
+    days: v.array(v.string()),
+    shifts: v.array(v.object({ ...myShiftFields, dayIndex: v.number() })),
+    continuing: v.array(v.object(myShiftFields)),
+    truncated: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    requireDateArg(args.date);
+    const startDate = weekStartDate(args.date, orgWeekStartDay(ctx.org));
+    const days = Array.from({ length: 7 }, (_, i) => addLocalDays(startDate, i));
+    // Wide enough for the week in any zone; each shift is then placed by its
+    // own home's bounds.
+    const earliest = Date.parse(`${startDate}T00:00:00Z`) - MAX_OFFSET_AHEAD_MS;
+    const latest = Date.parse(`${addLocalDays(startDate, 7)}T00:00:00Z`) + MAX_OFFSET_BEHIND_MS;
+    const memberId = ctx.member._id;
+    const rows = await ctx.db
+      .query("shifts")
+      .withIndex("by_memberId_and_startsAt", (q) =>
+        q.eq("memberId", memberId).gte("startsAt", earliest).lt("startsAt", latest),
+      )
+      .take(MAX_SHIFTS_PER_HOME_WEEK + 1);
+    // Before `earliest`, a member's shifts never overlap, so only the latest
+    // few can still be running at any home's week start (findOverlappingShift
+    // relies on the same invariant).
+    const before = await ctx.db
+      .query("shifts")
+      .withIndex("by_memberId_and_startsAt", (q) =>
+        q
+          .eq("memberId", memberId)
+          .gt("startsAt", earliest - SHIFT_LOOKBACK_MS)
+          .lt("startsAt", earliest),
+      )
+      .order("desc")
+      .take(5);
+
+    const myRequests = await myPendingByShift(ctx);
+    const homes = new Map<Id<"homes">, { home: Doc<"homes">; bounds: number[] } | null>();
+    const shifts = [];
+    const continuing = [];
+    for (const s of [...before.reverse(), ...rows.slice(0, MAX_SHIFTS_PER_HOME_WEEK)]) {
+      if (s.orgId !== ctx.orgId || s.status !== "published") continue;
+      if (!homes.has(s.homeId)) {
+        const home = await ctx.db.get("homes", s.homeId);
+        homes.set(
+          s.homeId,
+          home === null || home.orgId !== ctx.orgId
+            ? null
+            : { home, bounds: weekBounds(startDate, home.timezone) },
+        );
+      }
+      const entry = homes.get(s.homeId);
+      if (entry === null || entry === undefined) continue;
+      const { home, bounds } = entry;
+      const fields = {
+        _id: s._id,
+        homeId: home._id,
+        homeName: home.name,
+        timezone: home.timezone,
+        startsAt: s.startsAt,
+        endsAt: s.endsAt,
+        ...(s.note === undefined ? {} : { note: s.note }),
+        myRequestId: myRequests.get(s._id) ?? null,
+      };
+      if (s.startsAt >= bounds[0] && s.startsAt < bounds[7]) {
+        shifts.push({ ...fields, dayIndex: bounds.findIndex((_, i) => s.startsAt < bounds[i + 1]) });
+      } else if (s.startsAt < bounds[0] && s.endsAt > bounds[0]) {
+        continuing.push(fields);
+      }
+    }
+    return {
+      weekStartDate: startDate,
+      days,
+      shifts,
+      continuing,
+      truncated: rows.length > MAX_SHIFTS_PER_HOME_WEEK,
+    };
+  },
+});
+
+// Open shifts listed at once; `truncated` says there are more.
+const MAX_OPEN_SHIFTS = 100;
+
+// The caller's shifts read for the `clash` hints in openShifts.
+const MAX_CLASH_SCAN = 200;
+
+// Open shifts (Step 6c, PLAN.md §11 Dec 21): the org's upcoming published
+// open shifts at every home, labelled by home, soonest first, at most 100
+// (`truncated` says there are more). Any member. `now` is the client's
+// clock rounded to the minute (queries can't read the clock): shifts
+// starting at or before it are left out. Per shift: `date` is its
+// home-local start date (group by day with it), `myRequestId` the caller's
+// pending claim ("Requested · Cancel"), and `clash` whether the caller
+// already works an overlapping shift ("You're working then"). `clash` is a
+// hint from one bounded read of the caller's shifts; claim re-checks.
+export const openShifts = orgQuery({
+  args: { now: v.number() },
+  returns: v.object({
+    shifts: v.array(v.object({ ...myShiftFields, date: v.string(), clash: v.boolean() })),
+    truncated: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const rows = await ctx.db
+      .query("shifts")
+      .withIndex("by_orgId_and_status_and_memberId_and_startsAt", (q) =>
+        q
+          .eq("orgId", ctx.orgId)
+          .eq("status", "published")
+          .eq("memberId", undefined)
+          .gt("startsAt", args.now),
+      )
+      .take(MAX_OPEN_SHIFTS + 1);
+    const open = rows.slice(0, MAX_OPEN_SHIFTS);
+    if (open.length === 0) return { shifts: [], truncated: false };
+
+    // The caller's shifts that could overlap any listed one: a member's
+    // shifts never overlap, and none runs longer than SHIFT_LOOKBACK_MS.
+    const mineNearby = await ctx.db
+      .query("shifts")
+      .withIndex("by_memberId_and_startsAt", (q) =>
+        q
+          .eq("memberId", ctx.member._id)
+          .gt("startsAt", open[0].startsAt - SHIFT_LOOKBACK_MS)
+          .lt("startsAt", Math.max(...open.map((s) => s.endsAt))),
+      )
+      .take(MAX_CLASH_SCAN);
+    const myRequests = await myPendingByShift(ctx);
+
+    const homes = new Map<Id<"homes">, Doc<"homes"> | null>();
+    const shifts = [];
+    for (const s of open) {
+      if (!homes.has(s.homeId)) {
+        const home = await ctx.db.get("homes", s.homeId);
+        homes.set(s.homeId, home !== null && home.orgId === ctx.orgId ? home : null);
+      }
+      const home = homes.get(s.homeId);
+      if (home === null || home === undefined) continue;
+      shifts.push({
+        _id: s._id,
+        homeId: home._id,
+        homeName: home.name,
+        timezone: home.timezone,
+        startsAt: s.startsAt,
+        endsAt: s.endsAt,
+        ...(s.note === undefined ? {} : { note: s.note }),
+        myRequestId: myRequests.get(s._id) ?? null,
+        date: localDateString(s.startsAt, home.timezone),
+        clash: mineNearby.some((m) => m.startsAt < s.endsAt && s.startsAt < m.endsAt),
+      });
+    }
+    return { shifts, truncated: rows.length > MAX_OPEN_SHIFTS };
   },
 });

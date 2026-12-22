@@ -155,3 +155,10 @@ export function buildWeekRows(week: WeekInput, withOpenRow: boolean): WeekRow[] 
 // True when the week has nothing to draw (no shift starts or runs in it).
 export const isEmptyWeek = (week: Pick<WeekInput, "shifts" | "continuing">) =>
   week.shifts.length === 0 && week.continuing.length === 0;
+
+// Staff read the schedule for themselves first: their own row moves to the
+// top (above open shifts and coworkers); the rest keep their order.
+export function selfFirst(rows: readonly WeekRow[], selfMemberId: Id<"members">): WeekRow[] {
+  const self = rows.find((row) => row.memberId === selfMemberId);
+  return self === undefined ? [...rows] : [self, ...rows.filter((row) => row !== self)];
+}

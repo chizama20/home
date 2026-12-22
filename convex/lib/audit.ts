@@ -19,7 +19,14 @@ export type AuditAction =
   | "shifts.create"
   | "shifts.update"
   | "shifts.remove"
-  | "shifts.copyWeek";
+  | "shifts.copyWeek"
+  | "shifts.publishWeek"
+  | "shiftRequests.claim"
+  | "shiftRequests.drop"
+  | "shiftRequests.cancel"
+  | "shiftRequests.approve"
+  | "shiftRequests.deny"
+  | "shiftRequests.expire";
 
 // The only writer of auditLog (PLAN.md §6). Rows are append-only: nothing
 // patches, replaces or deletes them. Never pass passwords, tokens or token

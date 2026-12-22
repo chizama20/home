@@ -1,17 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { usePathname, useSearchParams } from "next/navigation";
+import { useMemo, useRef, useState, type MouseEvent } from "react";
+import Link from "next/link";
 import {
   CalendarDaysIcon,
   CheckIcon,
   CopyIcon,
   HouseIcon,
   PlusIcon,
+  SendIcon,
   TriangleAlertIcon,
 } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Empty,
   EmptyContent,
@@ -25,21 +26,28 @@ import type { Home } from "@/features/homes/api/use-homes";
 import { useCurrentHome } from "@/features/homes/components/current-home-provider";
 import { timezoneLabel } from "@/features/homes/timezones";
 import { useCurrentOrg } from "@/features/orgs/components/current-org-provider";
+import { orgPath } from "@/features/orgs/sections";
 import { getErrorCode } from "@/lib/errors";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
-import {
-  addLocalDays,
-  localDateString,
-  weekStartDate,
-} from "../../../../convex/lib/localTime";
+import { addLocalDays, localDateString } from "../../../../convex/lib/localTime";
+import { usePublishWeekPreview } from "../api/use-publish-week-preview";
 import { useWeek } from "../api/use-week";
+import { useWeekNavigation } from "../hooks/use-week-navigation";
 import { copySummaryText } from "../lib/copy-week-copy";
+import {
+  draftHint,
+  publishButtonLabel,
+  publishCounts,
+  publishSummaryText,
+} from "../lib/publish-copy";
 import { weekRangeLabel } from "../lib/shift-format";
-import { buildWeekRows, isEmptyWeek, type WeekShift } from "../lib/week-layout";
-import { parseWeekParam, WEEK_PARAM } from "../lib/week-param";
+import { buildWeekRows, isEmptyWeek, selfFirst, type WeekShift } from "../lib/week-layout";
+import { WEEK_PARAM } from "../lib/week-param";
 import { CopyWeekDialog } from "./copy-week-dialog";
+import { PublishWeekDialog } from "./publish-week-dialog";
 import { ShiftDialog, type ShiftDialogTarget } from "./shift-dialog";
+import { ShiftsViewSwitch, ShiftsViewSwitchSkeleton } from "./shifts-view-switch";
 import { WeekDayList } from "./week-day-list";
 import { WeekGrid, type AddTarget } from "./week-grid";
 import { WeekSkeleton } from "./week-skeleton";
@@ -49,11 +57,23 @@ import { WeekToolbar } from "./week-toolbar";
 const CLOCK_TICK_MS = 60_000;
 
 // The Shifts page: one home (the header's switcher), one week (in the URL).
-// Admins build the week; staff read the published schedule.
+// Admins build the week and publish it; staff read the published schedule,
+// their own row first, as the second view of their Shifts tab.
 export const ShiftsScreen = () => {
+  const { role } = useCurrentOrg();
+  if (role === "admin") return <ShiftsBody />;
+  return (
+    <div className="space-y-4">
+      <ShiftsViewSwitch current="shifts" />
+      <ShiftsBody />
+    </div>
+  );
+};
+
+const ShiftsBody = () => {
   const { homes, currentHome } = useCurrentHome();
 
-  if (homes === undefined) return <ShiftsLoading />;
+  if (homes === undefined) return <WeekLoading />;
   if (currentHome === null) {
     return (
       <Empty className="min-h-64 border border-border">
@@ -72,8 +92,20 @@ export const ShiftsScreen = () => {
   return <HomeWeek home={currentHome} />;
 };
 
-// The Suspense fallback and the first load: toolbar and week placeholders.
-export const ShiftsLoading = () => (
+// The Suspense fallback: the staff view switch, then the week loading.
+export const ShiftsLoading = () => {
+  const { role } = useCurrentOrg();
+  if (role === "admin") return <WeekLoading />;
+  return (
+    <div className="space-y-4">
+      <ShiftsViewSwitchSkeleton />
+      <WeekLoading />
+    </div>
+  );
+};
+
+// The first load: toolbar and week placeholders.
+const WeekLoading = () => (
   <div className="space-y-4">
     <div className="flex items-center gap-2">
       <Skeleton className="size-11 md:size-8" />
@@ -95,26 +127,29 @@ const shownCellButton = (cellKey: string) =>
   ) ?? null;
 
 const HomeWeek = ({ home }: { home: Home }) => {
-  const { role, weekStartDay } = useCurrentOrg();
+  const { role, weekStartDay, memberId, slug } = useCurrentOrg();
   const isAdmin = role === "admin";
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
   const now = useNow(CLOCK_TICK_MS);
 
   // Weeks are the home's local weeks, never the device's.
   const today = localDateString(now, home.timezone);
-  const weekParam = searchParams.get(WEEK_PARAM);
-  const parsedParam = parseWeekParam(weekParam);
-  const requested = parsedParam ?? today;
-  const weekStart = weekStartDate(requested, weekStartDay);
-  const isThisWeek = weekStart === weekStartDate(today, weekStartDay);
+  const nav = useWeekNavigation(today, weekStartDay);
+  const { weekStart } = nav;
   const { data: week, isStale, error } = useWeek(home._id, weekStart);
 
   const days = useMemo(
     () => Array.from({ length: 7 }, (_, i) => addLocalDays(weekStart, i)),
     [weekStart],
   );
-  const rows = useMemo(() => (week ? buildWeekRows(week, isAdmin) : []), [week, isAdmin]);
+  const rows = useMemo(() => {
+    if (week === undefined) return [];
+    const built = buildWeekRows(week, isAdmin);
+    return isAdmin ? built : selfFirst(built, memberId);
+  }, [week, isAdmin, memberId]);
+
+  // Drafts in the week on screen (stale weeks don't count): they label the
+  // Publish button and the hint.
+  const counts = publishCounts(week !== undefined && !isStale ? week.shifts : []);
 
   // The phone list's day: today when it's in the week, else the first day,
   // until the person picks one.
@@ -125,31 +160,28 @@ const HomeWeek = ({ home }: { home: Home }) => {
   const [shiftTarget, setShiftTarget] = useState<ShiftDialogTarget | null>(null);
   const [shiftOpen, setShiftOpen] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
+  // The clock as the publish confirm opened, held while it's open.
+  const [publishNow, setPublishNow] = useState<number | null>(null);
+  // What publishing would do, live only while the confirm is open.
+  const { data: publishPreview, error: publishPreviewError } = usePublishWeekPreview(
+    home._id,
+    weekStart,
+    publishNow,
+    isAdmin && publishOpen,
+  );
   // The last change in words, above the schedule.
   const [notice, setNotice] = useState<string | null>(null);
   const returnTo = useRef<ReturnFocus>({ el: null, cellKey: null });
   const copyButtonRef = useRef<HTMLButtonElement>(null);
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  const publishButtonRef = useRef<HTMLButtonElement>(null);
 
-  const urlFor = (date: string | null) => {
-    const params = new URLSearchParams(searchParams.toString());
-    if (date === null) params.delete(WEEK_PARAM);
-    else params.set(WEEK_PARAM, date);
-    const query = params.toString();
-    return query ? `${pathname}?${query}` : pathname;
-  };
-
-  const goToWeek = (date: string | null) => {
-    window.history.pushState(null, "", urlFor(date));
+  // Moving to another week clears the last change's line.
+  const moveTo = (go: () => void) => () => {
+    go();
     setNotice(null);
   };
-
-  // A ?week= that isn't a real date (or is outside 2000–2100) shows this
-  // week; drop it from the URL without adding a history entry.
-  const invalidParam = weekParam !== null && parsedParam === null;
-  const cleanUrl = invalidParam ? urlFor(null) : null;
-  useEffect(() => {
-    if (cleanUrl !== null) window.history.replaceState(null, "", cleanUrl);
-  }, [cleanUrl]);
 
   const openShiftDialog = (target: ShiftDialogTarget, trigger: HTMLElement, cellKey: string | null) => {
     returnTo.current = { el: trigger, cellKey };
@@ -174,6 +206,20 @@ const HomeWeek = ({ home }: { home: Home }) => {
   const openCopy = () => {
     setNotice(null);
     setCopyOpen(true);
+  };
+
+  const openPublish = () => {
+    setNotice(null);
+    setPublishNow(Date.now());
+    setPublishOpen(true);
+  };
+
+  // After publishing, the Publish button is gone (nothing left to publish):
+  // land on Add shift instead.
+  const publishFinalFocus = () => {
+    const button = publishButtonRef.current;
+    if (button !== null && isShown(button)) return button;
+    return addButtonRef.current ?? true;
   };
 
   // Back to what opened the dialog; if that chip is gone (deleted, or moved
@@ -202,13 +248,25 @@ const HomeWeek = ({ home }: { home: Home }) => {
   }
 
   const empty = week !== undefined && isEmptyWeek(week);
-  const draftCount = week?.shifts.filter((s) => s.status === "draft").length ?? 0;
+  const hint = isAdmin ? draftHint(counts) : null;
   const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zoneHint =
+    deviceZone !== home.timezone
+      ? `Times are in ${home.name}'s time zone, ${timezoneLabel(home.timezone)}.`
+      : null;
 
-  const copyButton = (
-    <Button ref={copyButtonRef} variant="outline" size="lg" className="h-11 md:h-8" onClick={openCopy}>
+  // In the toolbar it's icon-only on phones, so Add shift and Publish fit
+  // on one line at 375px; the label stays for screen readers.
+  const copyButton = (compact: boolean) => (
+    <Button
+      ref={copyButtonRef}
+      variant="outline"
+      size="lg"
+      className={cn("h-11 md:h-8", compact && "max-sm:w-11 max-sm:px-0")}
+      onClick={openCopy}
+    >
       <CopyIcon aria-hidden="true" />
-      Copy last week
+      <span className={cn(compact && "max-sm:sr-only")}>Copy last week</span>
     </Button>
   );
   // Holds the admin buttons' place while the first week loads, so the
@@ -219,43 +277,58 @@ const HomeWeek = ({ home }: { home: Home }) => {
       <Skeleton className="h-11 w-28 md:h-8" />
     </>
   );
-  const addButton = (label: string) => (
-    <Button size="lg" className="h-11 md:h-8" onClick={onAddFromButton}>
+  const addButton = (label: string, variant: "default" | "outline", ref?: typeof addButtonRef) => (
+    <Button ref={ref} variant={variant} size="lg" className="h-11 md:h-8" onClick={onAddFromButton}>
       <PlusIcon aria-hidden="true" />
       {label}
     </Button>
   );
+  // Publish is the toolbar's main action while the week has drafts ready
+  // (quiet when every draft needs a new time first); once everything is
+  // out, a quiet line says so instead.
+  const publishStatus =
+    counts.drafts > 0 ? (
+      <Button
+        ref={publishButtonRef}
+        variant={counts.ready > 0 ? "default" : "outline"}
+        size="lg"
+        className="h-11 md:h-8"
+        onClick={openPublish}
+      >
+        <SendIcon aria-hidden="true" />
+        {publishButtonLabel(counts.ready)}
+      </Button>
+    ) : counts.state === "published" ? (
+      <p className="flex h-11 items-center gap-1.5 text-sm text-muted-foreground md:h-8">
+        <CheckIcon aria-hidden="true" className="size-4 shrink-0 text-success" />
+        All shifts published
+      </p>
+    ) : null;
 
   return (
     <div className="space-y-4">
       <WeekToolbar
         weekStart={week !== undefined && !isStale ? week.weekStartDate : weekStart}
-        onPrevious={() => goToWeek(addLocalDays(weekStart, -7))}
-        onNext={() => goToWeek(addLocalDays(weekStart, 7))}
-        onThisWeek={() => {
-          if (!isThisWeek || searchParams.has(WEEK_PARAM)) goToWeek(null);
-        }}
+        onPrevious={moveTo(nav.goToPrevious)}
+        onNext={moveTo(nav.goToNext)}
+        onThisWeek={moveTo(nav.goToThisWeek)}
         actions={
           !isAdmin ? undefined : week === undefined ? (
             actionPlaceholders
           ) : !empty ? (
             <>
-              {copyButton}
-              {addButton("Add shift")}
+              {copyButton(true)}
+              {addButton("Add shift", "outline", addButtonRef)}
+              {publishStatus}
             </>
           ) : undefined
         }
       />
 
-      {(draftCount > 0 || deviceZone !== home.timezone || week?.truncated) && (
+      {(hint !== null || zoneHint !== null || week?.truncated) && (
         <div className="space-y-1 text-xs text-muted-foreground">
-          {(draftCount > 0 || deviceZone !== home.timezone) && (
-            <p>
-              {draftCount > 0 && "Dashed shifts are drafts. Only admins can see them."}
-              {draftCount > 0 && deviceZone !== home.timezone && " "}
-              {deviceZone !== home.timezone &&
-                `Times are in ${home.name}'s time zone, ${timezoneLabel(home.timezone)}.`}
-            </p>
+          {(hint !== null || zoneHint !== null) && (
+            <p>{[hint, zoneHint].filter(Boolean).join(" ")}</p>
           )}
           {week?.truncated && (
             <p className="flex items-start gap-1.5 text-warning">
@@ -283,11 +356,20 @@ const HomeWeek = ({ home }: { home: Home }) => {
             <EmptyMedia variant="icon">
               <CalendarDaysIcon aria-hidden="true" />
             </EmptyMedia>
-            <EmptyTitle>No published shifts this week yet</EmptyTitle>
+            <EmptyTitle>No published shifts this week</EmptyTitle>
             <EmptyDescription>
-              When the schedule for {home.name} is published, it shows here.
+              When an admin publishes the schedule for {home.name}, it shows here. Your own
+              shifts at every home are on My shifts.
             </EmptyDescription>
           </EmptyHeader>
+          <EmptyContent>
+            <Link
+              href={`${orgPath(slug, "my-shifts")}?${WEEK_PARAM}=${weekStart}`}
+              className={buttonVariants({ variant: "outline", size: "lg", className: "h-11" })}
+            >
+              See my shifts
+            </Link>
+          </EmptyContent>
         </Empty>
       ) : (
         <div
@@ -304,8 +386,8 @@ const HomeWeek = ({ home }: { home: Home }) => {
                 </EmptyDescription>
               </EmptyHeader>
               <EmptyContent className="flex-row flex-wrap justify-center">
-                {copyButton}
-                {addButton("Add a shift")}
+                {copyButton(false)}
+                {addButton("Add a shift", "default")}
               </EmptyContent>
             </Empty>
           )}
@@ -316,6 +398,7 @@ const HomeWeek = ({ home }: { home: Home }) => {
               today={today}
               timeZone={week.timezone}
               rows={rows}
+              selfMemberId={memberId}
               editable={isAdmin}
               onAdd={onAdd}
               onEdit={onEdit}
@@ -329,6 +412,7 @@ const HomeWeek = ({ home }: { home: Home }) => {
               rows={rows}
               selectedDay={selectedDay}
               onSelectDay={(index) => setPickedDay({ weekStart, index })}
+              selfMemberId={memberId}
               editable={isAdmin}
               onAdd={onAdd}
               onEdit={onEdit}
@@ -356,6 +440,18 @@ const HomeWeek = ({ home }: { home: Home }) => {
           onOpenChange={setCopyOpen}
           onCopied={(result) => setNotice(copySummaryText(result))}
           finalFocus={() => copyButtonRef.current ?? true}
+        />
+      )}
+      {isAdmin && (
+        <PublishWeekDialog
+          homeId={home._id}
+          date={weekStart}
+          preview={publishPreview}
+          previewError={publishPreviewError}
+          open={publishOpen}
+          onOpenChange={setPublishOpen}
+          onPublished={(result) => setNotice(publishSummaryText(result))}
+          finalFocus={publishFinalFocus}
         />
       )}
     </div>

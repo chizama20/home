@@ -6,8 +6,8 @@ import {
     ArrowLeftRightIcon,
     ChevronsUpDownIcon,
     LogOutIcon,
-    SettingsIcon,
     ShieldCheckIcon,
+    type LucideIcon,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -34,14 +34,17 @@ import { useCurrentUser } from "../api/use-current-user";
 interface UserButtonProps {
     // "rail" sits on the navy sidebar and shows the name on wide screens.
     variant?: "header" | "rail";
-    // Shown as a menu item when there's an org to open settings for.
-    settingsHref?: string;
+    // Org pages that don't fit in the phone tab bar (Settings, and My shifts
+    // for admins), shown as menu items.
+    links?: readonly UserMenuLink[];
     // The org being viewed. Someone in several orgs sees it in the menu with
     // "Switch organization"; everyone else sees no org section.
     orgName?: string;
 }
 
-export const UserButton = ({ variant = "header", settingsHref, orgName }: UserButtonProps) => {
+export type UserMenuLink = { href: string; label: string; icon: LucideIcon };
+
+export const UserButton = ({ variant = "header", links, orgName }: UserButtonProps) => {
     const { signOut } = useAuthFlows();
     const { theme, setTheme } = useTheme();
     const { data: user, isLoading } = useCurrentUser();
@@ -144,12 +147,12 @@ export const UserButton = ({ variant = "header", settingsHref, orgName }: UserBu
                         Platform admin
                     </DropdownMenuItem>
                 )}
-                {settingsHref && (
-                    <DropdownMenuItem render={<Link href={settingsHref} />}>
-                        <SettingsIcon aria-hidden="true" />
-                        Settings
+                {links?.map((link) => (
+                    <DropdownMenuItem key={link.href} render={<Link href={link.href} />}>
+                        <link.icon aria-hidden="true" />
+                        {link.label}
                     </DropdownMenuItem>
-                )}
+                ))}
                 <DropdownMenuItem onClick={() => signOut()}>
                     <LogOutIcon aria-hidden="true" />
                     Sign out

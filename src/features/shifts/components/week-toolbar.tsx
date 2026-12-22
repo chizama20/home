@@ -11,12 +11,13 @@ interface WeekToolbarProps {
   onPrevious: () => void;
   onNext: () => void;
   onThisWeek: () => void;
-  // Admin actions on the right (Copy last week, Add shift).
+  // Admin actions on the right (Copy last week, Add shift, Publish). They
+  // wrap onto their own line on phones.
   actions?: ReactNode;
 }
 
 // Which week is showing and how to move: previous / next arrows, the week's
-// dates, and "This week" to jump back. Every control stays enabled, so
+// dates, and "This week" to jump back. Used by Shifts and My shifts. Every control stays enabled, so
 // focus never drops out from under a keyboard user.
 export const WeekToolbar = ({
   weekStart,
@@ -49,6 +50,6 @@ export const WeekToolbar = ({
         This week
       </Button>
     </div>
-    {actions && <div className="flex items-center gap-2">{actions}</div>}
+    {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
   </div>
 );

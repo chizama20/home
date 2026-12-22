@@ -96,10 +96,15 @@ export function formatWeekday(date: string): string {
   return WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
 }
 
+// "2027-03-14" -> "Mar 14".
+export function formatMonthDay(date: string): string {
+  const { month, day } = requireDate(date);
+  return `${MONTHS[month - 1]} ${day}`;
+}
+
 // "2027-03-14" -> "Sun, Mar 14".
 export function formatShortDate(date: string): string {
-  const { month, day } = requireDate(date);
-  return `${formatWeekday(date)}, ${MONTHS[month - 1]} ${day}`;
+  return `${formatWeekday(date)}, ${formatMonthDay(date)}`;
 }
 
 // "07:00" -> "7:00 AM", "00:30" -> "12:30 AM", "12:00" -> "12:00 PM".

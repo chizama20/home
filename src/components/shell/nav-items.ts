@@ -1,4 +1,5 @@
 import {
+  CalendarCheckIcon,
   CalendarDaysIcon,
   ClockIcon,
   HeartHandshakeIcon,
@@ -11,32 +12,77 @@ import {
 import type { CurrentOrg } from "@/features/orgs/components/current-org-provider";
 import type { OrgSection } from "@/features/orgs/sections";
 
+type Role = CurrentOrg["role"];
+
 export type NavItem = {
+  // Where the item links; also its key within a role's rail.
   section: OrgSection;
   // Also the page title in the header and the browser tab.
   label: string;
   icon: LucideIcon;
-  adminOnly: boolean;
-  // Phones show Settings in the account menu so the tab bar fits at 375px.
-  inMobileTabs: boolean;
+  // The sections that light this item up (its own, plus any it stands for).
+  activeOn: readonly OrgSection[];
 };
 
-// Rail order from PLAN.md §7. Hiding admin items is convenience, not security.
-const NAV_ITEMS: readonly NavItem[] = [
-  { section: "dash", label: "Dash", icon: LayoutDashboardIcon, adminOnly: false, inMobileTabs: true },
-  { section: "shifts", label: "Shifts", icon: CalendarDaysIcon, adminOnly: false, inMobileTabs: true },
-  { section: "time", label: "Time", icon: ClockIcon, adminOnly: false, inMobileTabs: true },
-  { section: "residents", label: "Residents", icon: HeartHandshakeIcon, adminOnly: false, inMobileTabs: true },
-  { section: "team", label: "Team", icon: UsersIcon, adminOnly: true, inMobileTabs: true },
-  { section: "settings", label: "Settings", icon: SettingsIcon, adminOnly: false, inMobileTabs: false },
-];
+const item = (section: OrgSection, label: string, icon: LucideIcon): NavItem => ({
+  section,
+  label,
+  icon,
+  activeOn: [section],
+});
 
-export const navItemsFor = (role: CurrentOrg["role"]) =>
-  NAV_ITEMS.filter((item) => !item.adminOnly || role === "admin");
-
-export const navItem = (section: OrgSection): NavItem => {
-  const item = NAV_ITEMS.find((candidate) => candidate.section === section);
-  if (item === undefined) throw new Error(`No nav item for "${section}"`);
-  return item;
+const NAV_ITEMS: Record<OrgSection, NavItem> = {
+  dash: item("dash", "Dash", LayoutDashboardIcon),
+  shifts: item("shifts", "Shifts", CalendarDaysIcon),
+  "my-shifts": item("my-shifts", "My shifts", CalendarCheckIcon),
+  time: item("time", "Time", ClockIcon),
+  residents: item("residents", "Residents", HeartHandshakeIcon),
+  team: item("team", "Team", UsersIcon),
+  settings: item("settings", "Settings", SettingsIcon),
 };
 
+// Staff get one Shifts item that opens on their own shifts (PLAN.md §7:
+// "Staff: my shifts, open shifts"); the home's week is a tap away inside it
+// (ShiftsViewSwitch), and it stays lit on both pages.
+const STAFF_SHIFTS: NavItem = {
+  section: "my-shifts",
+  label: "Shifts",
+  icon: CalendarDaysIcon,
+  activeOn: ["my-shifts", "shifts"],
+};
+
+// Rail order per role (PLAN.md §7). Admins get the week builder, with My
+// shifts after it. Hiding admin items is convenience, not security.
+const RAIL: Record<Role, readonly NavItem[]> = {
+  admin: (["dash", "shifts", "my-shifts", "time", "residents", "team", "settings"] as const).map(
+    (s) => NAV_ITEMS[s],
+  ),
+  staff: [NAV_ITEMS.dash, STAFF_SHIFTS, NAV_ITEMS.time, NAV_ITEMS.residents, NAV_ITEMS.settings],
+};
+
+// The phone tab bar holds at most five (PLAN.md §11, Oct 11), by the
+// section each rail item links to. Everything else in the rail lives in
+// the account menu on phones: Settings for everyone, and My shifts for
+// admins.
+const TABS: Record<Role, readonly OrgSection[]> = {
+  admin: ["dash", "shifts", "time", "residents", "team"],
+  staff: ["dash", "my-shifts", "time", "residents"],
+};
+
+export const MAX_MOBILE_TABS = 5;
+
+export const navItemsFor = (role: Role): NavItem[] => [...RAIL[role]];
+
+export const mobileTabsFor = (role: Role): NavItem[] =>
+  RAIL[role].filter((i) => TABS[role].includes(i.section));
+
+// Rail items that don't fit in the phone tab bar, for the account menu.
+export const mobileMenuItemsFor = (role: Role): NavItem[] =>
+  RAIL[role].filter((i) => !TABS[role].includes(i.section));
+
+// The rail item lit for a URL segment, or null (e.g. outside the sections).
+export const activeNavItem = (role: Role, segment: string | undefined): NavItem | null =>
+  RAIL[role].find((i) => (i.activeOn as readonly string[]).includes(segment ?? "")) ?? null;
+
+// A section's own item, for page metadata and section empty states.
+export const navItem = (section: OrgSection): NavItem => NAV_ITEMS[section];

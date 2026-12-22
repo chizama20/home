@@ -6,10 +6,11 @@ import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
+import type { Id } from "../../../../convex/_generated/dataModel";
 import { dayOfMonth, formatDuration, longDate, personName, weekdayShort } from "../lib/shift-format";
 import type { WeekRow, WeekShift } from "../lib/week-layout";
 import { ShiftChip } from "./shift-chip";
-import { addLabel, cellKeyOf, rowLabel, type AddTarget } from "./week-grid";
+import { addLabel, cellKeyOf, rowLabel, YouMark, type AddTarget } from "./week-grid";
 
 interface WeekDayListProps {
   days: readonly string[];
@@ -18,6 +19,8 @@ interface WeekDayListProps {
   rows: readonly WeekRow[];
   selectedDay: number;
   onSelectDay: (dayIndex: number) => void;
+  // The viewer's row is marked "(you)".
+  selfMemberId: Id<"members">;
   editable: boolean;
   onAdd: (target: AddTarget, trigger: HTMLElement, cellKey: string) => void;
   onEdit: (shift: WeekShift, trigger: HTMLElement, cellKey: string) => void;
@@ -34,6 +37,7 @@ export const WeekDayList = ({
   rows,
   selectedDay,
   onSelectDay,
+  selfMemberId,
   editable,
   onAdd,
   onEdit,
@@ -49,6 +53,7 @@ export const WeekDayList = ({
           <p className="flex items-baseline gap-2">
             <span className="truncate text-sm font-medium">
               {row.memberId === null ? "Open shifts" : personName(row.name)}
+              {row.memberId === selfMemberId && <YouMark />}
             </span>
             {editable && row.memberId !== null && row.scheduledMs > 0 && (
               <span className="shrink-0 text-xs text-muted-foreground tabular-nums">

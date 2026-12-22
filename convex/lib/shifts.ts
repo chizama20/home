@@ -2,15 +2,17 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { writeAudit } from "./audit";
 import { appError } from "./errors";
+import { createNotifications, type NewNotice } from "./notifications";
 import { SHIFT_LOOKBACK_MS } from "./shiftRules";
+import { resolveRequestsAfterShiftChange } from "./shiftRequests";
 
 // Server helpers shared by convex/shifts.ts, convex/members.ts (deactivation
 // opens future shifts) and convex/homes.ts (archive is refused while a home
 // has upcoming shifts).
 
 // Not-started shifts of a deactivated member opened per mutation. Each costs
-// one patch and one audit row, so a batch is ~400 writes, far inside
-// Convex's 16,000; a bigger schedule continues in scheduled batches
+// one patch, one audit row and one index read, so a batch is ~400 writes,
+// far inside Convex's 16,000; a bigger schedule continues in scheduled batches
 // (members.openShiftsOfDeactivated).
 export const OPEN_SHIFTS_BATCH = 200;
 
@@ -84,14 +86,44 @@ export async function findOverlappingShift(
   return latest !== undefined && latest.endsAt > startsAt ? latest : null;
 }
 
+// Takes a shift's member off it, leaving an open shift with its status
+// kept, with one shifts.update audit row (`auditAfter` adds why, e.g.
+// deactivatedMemberId or requestId), and resolves its pending requests as
+// lib/shiftRequests.ts describes (a pending drop by that member is
+// approved). Returns the notices for the caller to insert once. Used by
+// deactivation (openUpcomingShiftsOf) and approving a drop; Step 7's
+// time-off approval is meant to reuse it.
+export async function unassignShift(
+  ctx: OrgMutationCtx,
+  shift: Doc<"shifts">,
+  auditAfter: Record<string, unknown>,
+  notify: boolean,
+): Promise<NewNotice[]> {
+  await ctx.db.patch("shifts", shift._id, { memberId: undefined, updatedAt: Date.now() });
+  await writeAudit(ctx, {
+    action: "shifts.update",
+    table: "shifts",
+    docId: shift._id,
+    before: shiftSnapshot(shift),
+    after: { ...shiftSnapshot({ ...shift, memberId: undefined }), ...auditAfter },
+  });
+  return await resolveRequestsAfterShiftChange(
+    ctx,
+    shift,
+    { ...shift, memberId: undefined },
+    notify,
+  );
+}
+
 // Turns up to OPEN_SHIFTS_BATCH shifts of `memberId` that start after
-// `since` (the moment of deactivation) into open shifts, one audit row each
-// (shifts.update, recording deactivatedMemberId so the change traces back to
-// the deactivation; the actor is the admin who deactivated). A shift
-// already running then stays with them: they worked it. `more` is true when
-// such shifts remain; opened shifts leave the member's index range, so
-// calling again with the same `since` continues where this left off
-// (PLAN.md §11, Dec 21).
+// `since` (the moment of deactivation) into open shifts via unassignShift,
+// recording deactivatedMemberId so the change traces back to the
+// deactivation (the actor is the admin who deactivated). A shift already
+// running then stays with them: they worked it. `more` is true when such
+// shifts remain; opened shifts leave the member's index range, so calling
+// again with the same `since` continues where this left off (PLAN.md §11,
+// Dec 21). Each shift adds one pending-requests index read; the member's
+// own requests were cancelled first, so there is nothing to notify.
 export async function openUpcomingShiftsOf(
   ctx: OrgMutationCtx,
   memberId: Id<"members">,
@@ -104,17 +136,11 @@ export async function openUpcomingShiftsOf(
     )
     .take(OPEN_SHIFTS_BATCH + 1);
   const batch = upcoming.slice(0, OPEN_SHIFTS_BATCH);
-  const now = Date.now();
+  const notices: NewNotice[] = [];
   for (const shift of batch) {
-    await ctx.db.patch("shifts", shift._id, { memberId: undefined, updatedAt: now });
-    await writeAudit(ctx, {
-      action: "shifts.update",
-      table: "shifts",
-      docId: shift._id,
-      before: shiftSnapshot(shift),
-      after: { ...shiftSnapshot({ ...shift, memberId: undefined }), deactivatedMemberId: memberId },
-    });
+    notices.push(...(await unassignShift(ctx, shift, { deactivatedMemberId: memberId }, false)));
   }
+  await createNotifications(ctx, notices);
   return { opened: batch.length, more: upcoming.length > OPEN_SHIFTS_BATCH };
 }
 

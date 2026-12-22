@@ -2,6 +2,7 @@
 export const ORG_SECTIONS = [
   "dash",
   "shifts",
+  "my-shifts",
   "time",
   "residents",
   "team",

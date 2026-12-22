@@ -23,6 +23,8 @@ interface WeekGridProps {
   today: string;
   timeZone: string;
   rows: readonly WeekRow[];
+  // The viewer's row is marked "(you)".
+  selfMemberId: Id<"members">;
   // Admins: add and edit. Staff get a read-only grid.
   editable: boolean;
   onAdd: (target: AddTarget, trigger: HTMLElement, cellKey: string) => void;
@@ -45,6 +47,7 @@ export const WeekGrid = ({
   today,
   timeZone,
   rows,
+  selfMemberId,
   editable,
   onAdd,
   onEdit,
@@ -100,6 +103,7 @@ export const WeekGrid = ({
             >
               <span className="block truncate text-sm font-medium">
                 {row.memberId === null ? "Open shifts" : personName(row.name)}
+                {row.memberId === selfMemberId && <YouMark />}
               </span>
               <RowSummary row={row} editable={editable} />
             </th>
@@ -153,6 +157,9 @@ export const WeekGrid = ({
     </table>
   </div>
 );
+
+// After the viewer's own name in the schedule.
+export const YouMark = () => <span className="font-normal text-muted-foreground"> (you)</span>;
 
 // "Add shift for Jo Park on Monday, Dec 22" / "Add open shift on …".
 export const addLabel = (row: Pick<WeekRow, "memberId" | "name">, date: string) =>

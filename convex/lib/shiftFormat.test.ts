@@ -1,5 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { formatClock, formatShiftRange, formatShortDate, formatWallTime } from "./shiftFormat";
+import {
+  formatClock,
+  formatMonthDay,
+  formatShiftRange,
+  formatShiftWhen,
+  formatShortDate,
+  formatWallTime,
+} from "./shiftFormat";
 
 const DET = "America/Detroit";
 
@@ -21,6 +28,16 @@ describe("shiftFormat", () => {
   test("formatShortDate", () => {
     expect(formatShortDate("2027-03-14")).toBe("Sun, Mar 14");
     expect(formatShortDate("2026-12-01")).toBe("Tue, Dec 1");
+    expect(formatMonthDay("2026-12-21")).toBe("Dec 21");
+  });
+
+  test("formatShiftWhen leads with the start date and names the end day only when it differs", () => {
+    expect(formatShiftWhen(Date.UTC(2026, 2, 16, 11), Date.UTC(2026, 2, 16, 19), DET)).toBe(
+      "Mon, Mar 16, 7:00 AM – 3:00 PM",
+    );
+    expect(formatShiftWhen(Date.UTC(2026, 2, 17, 3), Date.UTC(2026, 2, 17, 11), DET)).toBe(
+      "Mon, Mar 16, 11:00 PM – Tue 7:00 AM",
+    );
   });
 
   test("formatShiftRange names both days only when it ends on another local day", () => {

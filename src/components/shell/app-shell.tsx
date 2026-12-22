@@ -8,7 +8,7 @@ import { SUB_PAGES, findSubPage, orgPath } from "@/features/orgs/sections";
 import { AppHeader } from "./app-header";
 import { AppRail } from "./app-rail";
 import { MobileNav } from "./mobile-nav";
-import { navItemsFor } from "./nav-items";
+import { activeNavItem, mobileMenuItemsFor, mobileTabsFor, navItemsFor } from "./nav-items";
 import { MAIN_CONTENT_ID, ShellFrame } from "./shell-frame";
 
 // The frame around every /[orgSlug] page: navy rail (tablet and up), header,
@@ -18,9 +18,14 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
   const [segment, subSegment] = useSelectedLayoutSegments();
 
   const items = navItemsFor(role);
-  const activeItem = items.find((item) => item.section === segment) ?? null;
+  const activeItem = activeNavItem(role, segment);
   const active = activeItem?.section ?? null;
   const subPage = findSubPage(segment, subSegment);
+  const menuLinks = mobileMenuItemsFor(role).map((item) => ({
+    href: orgPath(slug, item.section),
+    label: item.label,
+    icon: item.icon,
+  }));
 
   return (
     <>
@@ -36,7 +41,7 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
           <AppHeader
             title={subPage ? SUB_PAGES[subPage].label : (activeItem?.label ?? "")}
             orgName={name}
-            settingsHref={orgPath(slug, "settings")}
+            menuLinks={menuLinks}
             back={
               subPage && activeItem
                 ? { href: orgPath(slug, activeItem.section), label: activeItem.label }
@@ -47,7 +52,7 @@ export const AppShell = ({ children }: { children: ReactNode }) => {
         mobileNav={
           <MobileNav
             slug={slug}
-            items={items.filter((item) => item.inMobileTabs)}
+            items={mobileTabsFor(role)}
             active={active}
           />
         }

@@ -88,6 +88,40 @@ _Avoid_: swap (not offered yet), bid
 The day of the week an Org's schedule week begins, set once for the whole Org.
 _Avoid_: pay week (that's Step 9's pay period)
 
+## Availability and time off
+
+**Availability**:
+The hours a Member is usually free to work, set per day of the week in their own time zone (their Primary Home's). It is a standing pattern, not a request: no one approves it, and an Admin may change it for them. A Member who has never set it counts as free at all times.
+_Avoid_: schedule, preferences, unavailability (as the name of the feature)
+
+**Free Hours**:
+One stretch of time within a day's Availability, such as Mon 7:00 AM – 3:00 PM, or Sat 11:00 PM – Sun 7:00 AM overnight. A day can have a few, or be free all day.
+_Avoid_: window, slot, block
+
+**Not Free**:
+Any time outside a Member's Free Hours once they have set their Availability. Assigning them then is allowed, with a warning.
+_Avoid_: unavailable (in UI copy), blocked, off (that's Time Off)
+
+**Upcoming Availability**:
+A change to Availability that starts on a later date. The current pattern applies until then, and the new one takes over on its own. A Member has at most one at a time.
+_Avoid_: draft availability, future schedule, pending availability
+
+**Time Off**:
+A span of time a Member has asked not to work, either whole days or specific hours. It counts only once approved. Days someone simply isn't scheduled are not Time Off.
+_Avoid_: day off (for unscheduled days), leave, PTO, vacation, absence
+
+**Time-Off Request**:
+A Member asking for Time Off. An Admin approves or denies it. It is a pending time-off request until answered, and can also end up denied, cancelled or expired (still pending when its time passed). Approving it takes the Member off any Shifts in that time; those become Open Shifts unless the Admin keeps them assigned.
+_Avoid_: bare "pending" (say "pending time-off request"), leave request, PTO request
+
+**Requests Inbox**:
+The one place an Admin answers what Staff have asked for: Shift Requests and Time-Off Requests together, soonest first.
+_Avoid_: approval queue (in UI copy), tasks, to-dos
+
+**Coverage Gap**:
+A stretch of time when a Home would have no one assigned to a Shift, shown to an Admin before they approve Time Off that would cause it. It reflects the licensing reading that a Home always needs at least one direct care staff on duty.
+_Avoid_: understaffed (implies a headcount rule), hole, short-staffed
+
 ## Records
 
 **Audit Log**:

@@ -8,6 +8,10 @@ import {
     orgReviewStateValidator,
     orgStatusValidator,
     platformAuditActionValidator,
+    shiftRequestClosedBecauseValidator,
+    shiftRequestKindValidator,
+    shiftRequestOutcomeValidator,
+    shiftRequestStatusValidator,
     shiftStatusValidator,
 } from "./lib/validators";
 
@@ -167,7 +171,134 @@ const schema = defineSchema({
         .index("by_homeId_and_endsAt", ["homeId", "endsAt"])
         // Overlap checks and a member's upcoming shifts. Open shifts
         // (memberId unset) sort together, outside every member's range.
-        .index("by_memberId_and_startsAt", ["memberId", "startsAt"]),
+        .index("by_memberId_and_startsAt", ["memberId", "startsAt"])
+        // One org's upcoming published open shifts (shifts.openShifts, Step
+        // 6c): eq("status", "published").eq("memberId", undefined).
+        .index("by_orgId_and_status_and_memberId_and_startsAt", [
+            "orgId",
+            "status",
+            "memberId",
+            "startsAt",
+        ]),
+
+    // A member asking to take an open shift (claim) or give up their own
+    // (drop), Step 6c. Written only via convex/shiftRequests.ts and
+    // lib/shiftRequests.ts. Invariants, enforced in those writes:
+    // - only published shifts that haven't started get new requests;
+    // - at most one pending request per (shiftId, requesterId);
+    // - a pending claim exists only while the shift is open, a pending drop
+    //   only while the requester is on it: approving, direct assignment,
+    //   edits of home or times, removal and deactivation resolve them.
+    // homeId/startsAt/endsAt copy the shift at request time; any change to
+    // those closes the request, so while pending they equal the shift's,
+    // and a closed request still reads correctly after the shift is gone.
+    // A request still pending at startsAt becomes "expired" (scheduled
+    // shiftRequests.expire at insert); mutations also refuse a started
+    // shift, covering the moment before that runs.
+    shiftRequests: defineTable({
+        orgId: v.id("orgs"),
+        shiftId: v.id("shifts"),
+        homeId: v.id("homes"),
+        startsAt: v.number(),
+        endsAt: v.number(),
+        kind: shiftRequestKindValidator,
+        requesterId: v.id("members"),
+        status: shiftRequestStatusValidator,
+        // Drops only, max 200 characters, shown to admins only. Never in
+        // notifications, emails or audit rows (no resident information).
+        reason: v.optional(v.string()),
+        // Set when the request leaves "pending" (decidedAt always; decidedBy
+        // unless it expired): who closed it (the admin who decided or
+        // changed the shift, or the requester who cancelled).
+        decidedBy: v.optional(v.id("members")),
+        decidedAt: v.optional(v.number()),
+        // Set when it was closed as a side effect rather than decided on
+        // (lib/shiftRequests.ts explains each).
+        closedBecause: v.optional(shiftRequestClosedBecauseValidator),
+    })
+        // The admin queue: an org's pending requests, soonest shift first.
+        // Also serves by_orgId lookups (orgId is its first field).
+        .index("by_orgId_and_status_and_startsAt", ["orgId", "status", "startsAt"])
+        // A shift's pending requests (approve, shift edits and removal).
+        .index("by_shiftId_and_status", ["shiftId", "status"])
+        // A member's pending requests by shift start (duplicate check, cap,
+        // deactivation, "My requests", My shifts' "Asked to drop").
+        .index("by_requesterId_and_status_and_startsAt", ["requesterId", "status", "startsAt"])
+        // A member's closed requests, most recently closed first ("My
+        // requests"); pending ones (decidedAt unset) sort before them all.
+        .index("by_requesterId_and_decidedAt", ["requesterId", "decidedAt"]),
+
+    // A member's in-app notice (Step 6b). Inserted only via
+    // lib/notifications.ts (notifications.markRead / markAllRead set readAt);
+    // its text is rendered at read time
+    // (lib/notificationText.ts). Holds ids, a local date and instants only:
+    // never free text, never a shift note (no PHI, PLAN.md §11 Dec 20/21).
+    // The shift kinds keep the shift's instants because a removed
+    // shift is deleted and a reassigned one no longer belongs to the old
+    // member, so neither can be rendered from the shift itself.
+    notifications: defineTable(
+        v.union(
+            v.object({
+                orgId: v.id("orgs"),
+                memberId: v.id("members"),
+                homeId: v.id("homes"),
+                kind: v.literal("shiftsPublished"),
+                // The home-local week that was published.
+                weekStartDate: v.string(),
+                readAt: v.optional(v.number()),
+            }),
+            v.object({
+                orgId: v.id("orgs"),
+                memberId: v.id("members"),
+                homeId: v.id("homes"),
+                // shiftAssigned: the member was put on the shift (from open
+                // or from someone else). shiftChanged: their shift's home or
+                // times changed. shiftRemoved: they no longer work it
+                // (deleted, opened, or reassigned away from them).
+                kind: v.union(
+                    v.literal("shiftAssigned"),
+                    v.literal("shiftChanged"),
+                    v.literal("shiftRemoved"),
+                ),
+                startsAt: v.number(),
+                endsAt: v.number(),
+                readAt: v.optional(v.number()),
+            }),
+            // The member's shift request ended (Step 6c): answered, turned
+            // down because someone else got the shift, unanswered by the
+            // start (expired), or closed by an edit or removal of the shift.
+            // Holds the request's shift instants, never its reason.
+            v.object({
+                orgId: v.id("orgs"),
+                memberId: v.id("members"),
+                homeId: v.id("homes"),
+                kind: v.literal("requestDecided"),
+                requestKind: shiftRequestKindValidator,
+                outcome: shiftRequestOutcomeValidator,
+                startsAt: v.number(),
+                endsAt: v.number(),
+                readAt: v.optional(v.number()),
+            }),
+            // To an admin: a member asked to drop a shift starting within 7
+            // days (Step 6c). In-app only, never emailed. The requester's
+            // name is read at read time.
+            v.object({
+                orgId: v.id("orgs"),
+                memberId: v.id("members"),
+                homeId: v.id("homes"),
+                kind: v.literal("dropRequested"),
+                requesterId: v.id("members"),
+                startsAt: v.number(),
+                endsAt: v.number(),
+                readAt: v.optional(v.number()),
+            }),
+        ),
+    )
+        .index("by_orgId", ["orgId"])
+        // A member's notifications, newest first (notifications.list).
+        .index("by_memberId", ["memberId"])
+        // eq("readAt", undefined) selects unread (badge, markAllRead).
+        .index("by_memberId_and_readAt", ["memberId", "readAt"]),
 
     // Append-only record of org-data changes. Written only via lib/audit.ts;
     // no code path updates or deletes rows.
