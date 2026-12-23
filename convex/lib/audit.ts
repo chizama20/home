@@ -33,7 +33,46 @@ export type AuditAction =
   | "timeOff.cancel"
   | "timeOff.approve"
   | "timeOff.deny"
-  | "timeOff.expire";
+  | "timeOff.expire"
+  | "punches.clockIn"
+  | "punches.clockOut"
+  | "punches.reportLeftAt"
+  | "punches.flagMissedClockOut"
+  | "punches.setClockOut"
+  | "punches.confirm"
+  | "punches.edit"
+  | "punches.add"
+  | "punches.void"
+  | "punchCorrections.request"
+  | "punchCorrections.cancel"
+  | "punchCorrections.approve"
+  | "punchCorrections.deny"
+  | "punchCorrections.close"
+  // Timesheets (Step 9a). Never a reopen note: hasNote instead.
+  | "payroll.setPayPeriod"
+  | "timesheets.approve"
+  | "timesheets.reopen"
+  | "timesheets.markDidntWork"
+  | "timesheets.undoDidntWork"
+  | "timesheets.export"
+  // Residents (Step 10a). before/after hold ids, field names (`changed`)
+  // and statuses only, never a resident's data (§10).
+  | "residents.create"
+  | "residents.updateFaceSheet"
+  | "residents.updateDetails"
+  | "residents.moveOut"
+  | "residents.moveIn"
+  | "residents.moveToHome"
+  | "residents.markEnteredInError"
+  | "residentContacts.add"
+  | "residentContacts.update"
+  | "residentContacts.remove"
+  // Step 10b: document type, reason and ids only; never weights or dates.
+  | "residentDocuments.create"
+  | "residentDocuments.void"
+  | "residentDocuments.setStaffCanView"
+  | "residentWeights.add"
+  | "residentWeights.void";
 
 // The only writer of auditLog (PLAN.md §6). Rows are append-only: nothing
 // patches, replaces or deletes them. Never pass passwords, tokens or token

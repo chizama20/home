@@ -388,7 +388,9 @@ const HomeWeek = ({ home }: { home: Home }) => {
         <div
           aria-busy={isStale}
           inert={isStale}
-          className={cn("space-y-4 transition-opacity", isStale && "opacity-60")}
+          // The grid needs 56rem; below that (tablets, the compact rail, 200%
+          // zoom) the day list shows instead, so columns never squish.
+          className={cn("@container/week space-y-4 transition-opacity", isStale && "opacity-60")}
         >
           {empty && (
             <Empty className="border border-border bg-card p-4 md:p-6">
@@ -404,7 +406,7 @@ const HomeWeek = ({ home }: { home: Home }) => {
               </EmptyContent>
             </Empty>
           )}
-          <div className="hidden md:block">
+          <div className="hidden @4xl/week:block">
             <WeekGrid
               caption={`Shifts at ${home.name}, ${weekRangeLabel(weekStart)}`}
               days={week.days}
@@ -419,7 +421,7 @@ const HomeWeek = ({ home }: { home: Home }) => {
               onEdit={onEdit}
             />
           </div>
-          <div className="md:hidden">
+          <div className="max-w-3xl @4xl/week:hidden">
             <WeekDayList
               days={week.days}
               today={today}

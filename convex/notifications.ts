@@ -7,20 +7,24 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, type QueryCtx } from "./_generated/server";
 import { getOwned, orgMutation, orgQuery } from "./lib/access";
 import {
+  sendPunchEmail,
   sendScheduleEmail,
   sendTimeOffEmail,
+  type PunchEmail,
   type ScheduleEmail,
   type TimeOffEmail,
 } from "./lib/email";
 import { normalizeEmail } from "./lib/emailAddress";
 import { appError } from "./lib/errors";
-import { weekBounds } from "./lib/localTime";
+import { localDateString, weekBounds } from "./lib/localTime";
 import {
   noticeLink,
   noticeText,
   noticeWeekDate,
+  punchNoticeText,
   timeOffNoticeText,
   type NoticeFields,
+  type PunchNoticeFields,
   type TimeOffNoticeFields,
 } from "./lib/notificationText";
 import { formatTimeOff } from "./lib/timeOffRules";
@@ -62,6 +66,11 @@ const noticeKindValidator = v.union(
   v.literal("timeOffRequested"),
   v.literal("timeOffCancelled"),
   v.literal("timeOffDecided"),
+  v.literal("missedClockOut"),
+  v.literal("missedClockOutAlert"),
+  v.literal("punchEdited"),
+  v.literal("correctionRequested"),
+  v.literal("correctionDecided"),
 );
 
 // The caller's newest 50 notifications, newest first, as screen-ready text
@@ -73,8 +82,11 @@ const noticeKindValidator = v.union(
 // `weekDate` are the older form of the same thing, kept for current
 // clients: "myShifts" -> /[orgSlug]/my-shifts?week=<weekDate> (for
 // timeOffDecided, the week the time off starts), "requests" -> the
-// Requests inbox (dropRequested, timeOffRequested, timeOffCancelled). Any
-// member.
+// Requests inbox (dropRequested, timeOffRequested, timeOffCancelled).
+// Punch kinds (Step 8a missedClockOut, missedClockOutAlert; Step 8b
+// punchEdited, correctionRequested, correctionDecided) have no `opens`:
+// clients navigate by `href` only (PLAN §12 drops `opens` once the bell
+// uses href everywhere). Any member.
 export const list = orgQuery({
   args: {},
   returns: v.array(
@@ -86,7 +98,7 @@ export const list = orgQuery({
       read: v.boolean(),
       createdAt: v.number(),
       weekDate: v.string(),
-      opens: v.union(v.literal("myShifts"), v.literal("requests")),
+      opens: v.optional(v.union(v.literal("myShifts"), v.literal("requests"))),
       href: v.string(),
     }),
   ),
@@ -148,6 +160,43 @@ export const list = orgQuery({
       const home = homes.get(row.homeId);
       // Homes are never deleted; fail closed on anything unexpected.
       if (home === null || home === undefined || home.orgId !== ctx.orgId) continue;
+      // Punch kinds (Steps 8a, 8b): the clock-in's local date; href only.
+      if ("punchId" in row || "correctionId" in row) {
+        let fields: PunchNoticeFields;
+        switch (row.kind) {
+          case "missedClockOut":
+            fields = { kind: row.kind, clockInAt: row.clockInAt };
+            break;
+          case "missedClockOutAlert":
+            fields = {
+              kind: row.kind,
+              subjectName: await nameOf(row.subjectId),
+              clockInAt: row.clockInAt,
+              shiftEndsAt: row.shiftEndsAt,
+            };
+            break;
+          case "punchEdited":
+            fields = { kind: row.kind, action: row.action, clockInAt: row.clockInAt, clockOutAt: row.clockOutAt };
+            break;
+          case "correctionRequested":
+            fields = { kind: row.kind, subjectName: await nameOf(row.subjectId), clockInAt: row.clockInAt };
+            break;
+          case "correctionDecided":
+            fields = { kind: row.kind, outcome: row.outcome, clockInAt: row.clockInAt, clockOutAt: row.clockOutAt };
+            break;
+        }
+        const weekDate = localDateString(row.clockInAt, home.timezone);
+        result.push({
+          ...common,
+          ...punchNoticeText(fields, home),
+          weekDate,
+          href:
+            row.kind === "punchEdited" || row.kind === "correctionDecided"
+              ? noticeLink({ kind: row.kind, weekDate }, slug)
+              : noticeLink({ kind: row.kind }, slug),
+        });
+        continue;
+      }
       const fields: NoticeFields =
         row.kind === "dropRequested"
           ? {
@@ -256,7 +305,9 @@ export const markAllRead = orgMutation({
 // digest lists only shifts that haven't ended, and is skipped when none are
 // left. Time-off emails (Step 7b): a request is emailed to admins only
 // while it is still pending and hasn't ended; an admin's cancellation only
-// while the time off hasn't ended; an expiry never. Sending rules (deliverability, rate limits, idempotency key) are in
+// while the time off hasn't ended; an expiry never. A missed clock-out
+// (Step 8a) only while the punch is still open; the admins' alert never.
+// Sending rules (deliverability, rate limits, idempotency key) are in
 // lib/email.ts sendScheduleEmail. Never prints a note or resident data.
 export const sendEmails = internalMutation({
   args: { notificationIds: v.array(v.id("notifications")) },
@@ -274,6 +325,7 @@ export const sendEmails = internalMutation({
       // else per row.
       try {
         if (email.kind === "timeOff") await sendTimeOffEmail(ctx, email);
+        else if (email.kind === "missedClockOut") await sendPunchEmail(ctx, email);
         else await sendScheduleEmail(ctx, email);
       } catch (error) {
         console.error(`Schedule email for notification ${notificationId} failed`, error);
@@ -292,7 +344,7 @@ async function scheduleEmailFor(
   ctx: QueryCtx,
   notificationId: Id<"notifications">,
   now: number,
-): Promise<ScheduleEmail | TimeOffEmail | null> {
+): Promise<ScheduleEmail | TimeOffEmail | PunchEmail | null> {
   const row = await ctx.db.get("notifications", notificationId);
   if (row === null) return null;
   const member = await ctx.db.get("members", row.memberId);
@@ -339,6 +391,23 @@ async function scheduleEmailFor(
   if (home === null || home.orgId !== row.orgId) return null;
   // Admin drop notices are in-app only (never created with email: true).
   if (row.kind === "dropRequested") return null;
+  // Only missedClockOut is ever emailed (8b punch notices are in-app only).
+  if ("correctionId" in row) return null;
+  if ("punchId" in row) {
+    if (row.kind !== "missedClockOut") return null;
+    const punch = await ctx.db.get("punches", row.punchId);
+    if (punch === null || punch.orgId !== row.orgId || punch.status !== "open") return null;
+    return {
+      kind: row.kind,
+      orgId: row.orgId,
+      orgSlug: org.slug,
+      memberId: member._id,
+      to: normalizeEmail(user.email),
+      home: { name: home.name, timezone: home.timezone },
+      notificationId: row._id,
+      clockInAt: row.clockInAt,
+    };
+  }
 
   const common = {
     orgId: row.orgId,

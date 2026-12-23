@@ -1,7 +1,7 @@
 "use client";
 
 import type { MouseEvent } from "react";
-import { StickyNoteIcon, TriangleAlertIcon } from "lucide-react";
+import { ClockIcon, StickyNoteIcon, TriangleAlertIcon } from "lucide-react";
 
 import {
   Popover,
@@ -69,6 +69,7 @@ export const ShiftChip = ({
     `${isStart ? "" : "started "}${longDate(startDate)}, ${shiftSpokenRange(shift.startsAt, shift.endsAt, timeZone)}`,
     isDraft && "draft",
     shift.needsNewTime && "needs a new time",
+    shift.hasPunches === true && "someone clocked in",
     warning !== undefined && SHIFT_WARNING_TEXT[warning],
     shift.note !== undefined && "has a note",
   ]
@@ -163,6 +164,7 @@ const StartLines = ({
       {shift.note !== undefined && (
         <StickyNoteIcon className="size-3 shrink-0 text-muted-foreground" />
       )}
+      {shift.hasPunches === true && <PunchedIcon />}
       {warned && <WarningIcon />}
     </span>
     {!compact && (
@@ -200,6 +202,7 @@ const ContinuedLines = ({
     <>
       <span className="flex w-full min-w-0 items-center gap-1">
         <span className="truncate font-medium tabular-nums">{entry.endsHere ? until : "All day"}</span>
+        {entry.shift.hasPunches === true && <PunchedIcon />}
         {warned && <WarningIcon />}
       </span>
       <span className="truncate text-xs">
@@ -214,3 +217,7 @@ const ContinuedLines = ({
 const WarningIcon = () => (
   <TriangleAlertIcon className="ml-auto size-3 shrink-0 text-warning" />
 );
+
+// Marks a shift someone clocked in to. Decorative here: the chip's
+// accessible name says "someone clocked in".
+const PunchedIcon = () => <ClockIcon className="size-3 shrink-0 text-success" />;

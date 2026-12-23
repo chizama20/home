@@ -190,10 +190,12 @@ const RequestForm = ({ today, isAdmin, isPending, startRef, onSubmit }: RequestF
   );
 
   return (
-    <form className="space-y-4" onSubmit={onFormSubmit} noValidate>
+    <form className="@container space-y-4" onSubmit={onFormSubmit} noValidate>
       {serverError?.field === "form" && <FormAlert>{serverError.message}</FormAlert>}
 
-      <div className={cn("grid gap-3", hours ? "grid-cols-2" : "grid-cols-1 min-[400px]:grid-cols-2")}>
+      {/* Pairs side by side once the form itself is 20rem wide, not the
+          window: a date input needs about 9rem before its text clips. */}
+      <div className="grid grid-cols-1 gap-3 @xs:grid-cols-2">
         {hours ? (
           <>
             {dateInput("startDate", "Start date")}

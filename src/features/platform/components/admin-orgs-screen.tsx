@@ -143,16 +143,21 @@ const OrgReview = () => {
         }}
         className="gap-4"
       >
-        <TabsList aria-label="Status" className="w-full sm:w-fit">
+        {/* Four labels plus a count don't fit one row under 375px (they'd
+            push the page sideways), so phones get a 2 x 2 grid; one row
+            from sm up. */}
+        <TabsList
+          aria-label="Status"
+          className="grid w-full grid-cols-2 gap-1 group-data-horizontal/tabs:h-auto sm:flex sm:w-fit sm:gap-0 sm:group-data-horizontal/tabs:h-11 md:group-data-horizontal/tabs:h-8"
+        >
           {STATUS_TABS.map((tab) => (
             <TabsTrigger
               key={tab.status}
               value={tab.status}
               ref={registerTab(tab.status)}
-              // On a 375px phone each tab sizes to its text (flex-auto, not
-              // equal quarters), so "Pending 100+" fits beside the others
-              // at text-xs without scrolling.
-              className="flex-auto text-xs sm:px-3 sm:text-sm"
+              // 44px rows in the phone grid; from sm the list sets the height
+              // and each tab sizes to its text.
+              className="min-h-10 sm:min-h-0 sm:flex-auto sm:px-3"
             >
               {tab.label}
               {tab.status === "pending" && pendingCount > 0 && (
@@ -200,7 +205,7 @@ const OrgReviewSkeleton = () => (
   <>
     <div className="min-h-5" />
     <div className="space-y-4">
-      <Skeleton className="h-11 w-full rounded-lg sm:w-96 md:h-8" />
+      <Skeleton className="h-22 w-full rounded-lg sm:h-11 sm:w-96 md:h-8" />
       <OrgReviewListSkeleton />
     </div>
   </>

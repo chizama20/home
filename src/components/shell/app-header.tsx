@@ -33,8 +33,12 @@ export const AppHeader = ({ title, orgName, menuLinks, back }: AppHeaderProps) =
         </Link>
       )}
       <div className="min-w-0">
-        <p className="truncate text-xs text-muted-foreground md:hidden">{orgName}</p>
-        {title && <h1 className="truncate text-xl font-semibold">{title}</h1>}
+        <p className="truncate text-xs text-muted-foreground md:hidden" title={orgName}>{orgName}</p>
+        {title && (
+          <h1 className="truncate text-xl font-semibold" title={title}>
+            {title}
+          </h1>
+        )}
       </div>
     </div>
     <div className="flex shrink-0 items-center gap-1 md:gap-2">

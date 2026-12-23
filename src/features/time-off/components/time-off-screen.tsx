@@ -72,8 +72,10 @@ export const TimeOffScreen = () => {
 
   return (
     <div className="max-w-2xl space-y-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
+      {/* The button wraps under the text once both can't share a line
+          (about 420px), instead of squeezing the text into a narrow column. */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-64 space-y-1">
           <p className="text-sm text-muted-foreground">
             {isAdmin
               ? "Ask for days or hours off. An admin approves or denies it in Requests."

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PendingInvite } from "@/features/invites/api/use-invites";
-import { deactivatedNotice, memberName, pendingInviteFor } from "./member-copy";
+import { clockedInWarning, deactivatedNotice, memberName, pendingInviteFor } from "./member-copy";
 
 const invite = { email: "jo@example.com", role: "admin" } as PendingInvite;
 
@@ -45,5 +45,32 @@ describe("pendingInviteFor", () => {
     expect(pendingInviteFor({ email: null }, [invite])).toBeUndefined();
     expect(pendingInviteFor({ email: "kim@example.com" }, [invite])).toBeUndefined();
     expect(pendingInviteFor({ email: "jo@example.com" }, undefined)).toBeUndefined();
+  });
+});
+
+describe("clockedInWarning", () => {
+  const tz = "America/Detroit";
+  // 6:58 AM EST on Tue, Dec 22, 2026.
+  const clockInAt = Date.UTC(2026, 11, 22, 11, 58);
+  const punch = { homeName: "Maple House", clockInAt, timezone: tz };
+  const jo = { name: "Jo Park", email: "jo@example.com", isSelf: false };
+
+  it("names the home and time for a clock-in today", () => {
+    expect(clockedInWarning(jo, punch, clockInAt + 3 * 3_600_000)).toBe(
+      "Jo Park is clocked in at Maple House since 6:58 AM. Deactivating flags this for you to close. Any shift they're clocked in to stays theirs.",
+    );
+  });
+
+  it("adds the date for an earlier day, in the home's zone", () => {
+    // 1:00 AM EST on Wed, Dec 23.
+    expect(clockedInWarning(jo, punch, Date.UTC(2026, 11, 23, 6))).toBe(
+      "Jo Park is clocked in at Maple House since Tue, Dec 22, 6:58 AM. Deactivating flags this for you to close. Any shift they're clocked in to stays theirs.",
+    );
+  });
+
+  it("speaks to the caller deactivating themselves", () => {
+    expect(clockedInWarning({ ...jo, isSelf: true }, punch, clockInAt)).toBe(
+      "You're clocked in at Maple House since 6:58 AM. Deactivating flags this for another admin to close. Any shift you're clocked in to stays yours.",
+    );
   });
 });

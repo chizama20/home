@@ -208,8 +208,10 @@ export const update = adminMutation({
 });
 
 // Soft-deletes a home. An org always keeps at least one active home, and a
-// home with a shift that hasn't ended can't be archived (CONFLICT; PLAN.md
-// §11, Dec 21).
+// home with a shift that hasn't ended, or with someone still clocked in
+// there (scheduled or not; Step 8a), or with a current resident (Step 10a),
+// can't be archived (CONFLICT; PLAN.md §11, Dec 21; lib/shifts.ts
+// assertNoUpcomingShifts).
 export const archive = adminMutation({
   args: { homeId: v.id("homes") },
   returns: v.null(),
@@ -224,6 +226,17 @@ export const archive = adminMutation({
     }
     const now = Date.now();
     await assertNoUpcomingShifts(ctx, home._id, now);
+    // Residents first (Step 10a, §3.7): a home with a current resident
+    // can't be archived.
+    const resident = await ctx.db
+      .query("residents")
+      .withIndex("by_homeId_and_status_and_lastName", (q) =>
+        q.eq("homeId", home._id).eq("status", "current"),
+      )
+      .first();
+    if (resident !== null) {
+      throw appError("CONFLICT", "Move this home's residents first.");
+    }
     await ctx.db.patch("homes", home._id, { archivedAt: now });
     await writeAudit(ctx, {
       action: "homes.archive",

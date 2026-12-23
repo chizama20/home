@@ -53,7 +53,9 @@ export const OrgPicker = ({
                   {isCurrent && <CheckIcon aria-hidden="true" className="size-4 text-primary" />}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{membership.name}</span>
+                  <span title={membership.name} className="block truncate text-sm font-medium">
+                    {membership.name}
+                  </span>
                   <span className="block text-xs text-muted-foreground">
                     {ROLE_LABELS[membership.role]}
                   </span>

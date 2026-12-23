@@ -67,7 +67,8 @@ function safeOrgPath(slug: string, href: string): string | null {
 // shifts on its week.
 export function noticeHref(
   slug: string,
-  notice: { href?: string; opens: "myShifts" | "requests"; weekDate: string },
+  // `opens` is the older form; newer kinds (punches) carry only `href`.
+  notice: { href?: string; opens?: "myShifts" | "requests"; weekDate: string },
 ): string {
   const href = notice.href === undefined ? null : safeOrgPath(slug, notice.href);
   if (href !== null) return href;

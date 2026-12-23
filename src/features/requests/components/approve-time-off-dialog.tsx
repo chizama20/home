@@ -29,6 +29,7 @@ import {
   affectedShiftsLead,
   approveTimeOffNote,
   approveTimeOffTitle,
+  clockedInShiftsLead,
   gapText,
   keepShiftsHint,
 } from "../lib/inbox";
@@ -154,6 +155,7 @@ const ApproveBody = ({
 
   const canApprove = ready && preview !== undefined && preview.decidable && !preview.tooManyShifts;
   const shifts = preview?.shifts ?? [];
+  const clockedIn = preview?.clockedInShifts ?? [];
   const gaps = keep ? [] : (preview?.coverageGaps ?? []);
 
   return (
@@ -176,28 +178,19 @@ const ApproveBody = ({
         <FormAlert>{TOO_MANY}</FormAlert>
       ) : (
         <>
-          <div className="space-y-2">
-            <p className="text-sm">{affectedShiftsLead(shifts.length, keep, who)}</p>
-            {shifts.length > 0 && (
-              <ul className="divide-y divide-border rounded-md border border-border">
-                {shifts.slice(0, SHIFTS_SHOWN).map((shift) => (
-                  <li key={shift._id} className="px-3 py-2 text-sm break-words tabular-nums">
-                    {shift.when}
-                    <span className="text-muted-foreground">
-                      {" · "}
-                      {shift.homeName}
-                      {shift.status === "draft" && " · Draft"}
-                    </span>
-                  </li>
-                ))}
-                {shifts.length > SHIFTS_SHOWN && (
-                  <li className="px-3 py-2 text-sm text-muted-foreground">
-                    and {shifts.length - SHIFTS_SHOWN} more
-                  </li>
-                )}
-              </ul>
-            )}
-          </div>
+          {(shifts.length > 0 || clockedIn.length === 0) && (
+            <div className="space-y-2">
+              <p className="text-sm">{affectedShiftsLead(shifts.length, keep, who)}</p>
+              <ShiftList shifts={shifts} />
+            </div>
+          )}
+
+          {clockedIn.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-sm">{clockedInShiftsLead(clockedIn.length)}</p>
+              <ShiftList shifts={clockedIn} />
+            </div>
+          )}
 
           {(gaps.length > 0 || (!keep && preview.truncated)) && (
             <div className="flex items-start gap-2 rounded-md bg-warning/10 p-3 text-sm">
@@ -276,3 +269,25 @@ const ApproveBody = ({
     </form>
   );
 };
+
+type PreviewShift = ApprovePreview["shifts"][number];
+
+// Shifts in the preview, the first SHIFTS_SHOWN then "and N more".
+const ShiftList = ({ shifts }: { shifts: readonly PreviewShift[] }) =>
+  shifts.length === 0 ? null : (
+    <ul className="divide-y divide-border rounded-md border border-border">
+      {shifts.slice(0, SHIFTS_SHOWN).map((shift) => (
+        <li key={shift._id} className="px-3 py-2 text-sm break-words tabular-nums">
+          {shift.when}
+          <span className="text-muted-foreground">
+            {" · "}
+            {shift.homeName}
+            {shift.status === "draft" && " · Draft"}
+          </span>
+        </li>
+      ))}
+      {shifts.length > SHIFTS_SHOWN && (
+        <li className="px-3 py-2 text-sm text-muted-foreground">and {shifts.length - SHIFTS_SHOWN} more</li>
+      )}
+    </ul>
+  );

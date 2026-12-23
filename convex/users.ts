@@ -1,4 +1,4 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getAuthSessionId, getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { internalQuery, query } from "./_generated/server";
@@ -43,6 +43,23 @@ export const current = query({
       image: user.image ?? null,
       emailVerified: user.emailVerificationTime !== undefined,
     };
+  },
+});
+
+// When the caller's current auth session began (its _creationTime, UTC ms),
+// or null when signed out or the session no longer exists. The idle
+// sign-out counts a fresh sign-in as activity. Reads no clock.
+export const sessionStartedAt = query({
+  args: {},
+  returns: v.union(v.number(), v.null()),
+  handler: async (ctx) => {
+    const sessionId = await getAuthSessionId(ctx);
+    if (sessionId === null) return null;
+    // The id comes from the token's subject; normalize before reading.
+    const id = ctx.db.normalizeId("authSessions", sessionId);
+    if (id === null) return null;
+    const session = await ctx.db.get("authSessions", id);
+    return session?._creationTime ?? null;
   },
 });
 

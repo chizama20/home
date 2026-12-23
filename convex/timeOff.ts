@@ -398,16 +398,20 @@ export const mine = orgQuery({
   },
 });
 
-// The requester's shifts approval would open (lib/timeOff.ts
-// affectedShiftsOf, two index ranges). tooMany: over MAX_APPROVE_SHIFTS
-// (approve refuses).
+// The requester's shifts approval would open, and those it keeps because
+// they clocked in to them (lib/timeOff.ts affectedShiftsOf, two index
+// ranges). tooMany: over MAX_APPROVE_SHIFTS in all (approve refuses).
 async function affectedShifts(
   ctx: OrgCtx,
   row: Doc<"timeOff">,
   now: number,
-): Promise<{ shifts: Doc<"shifts">[]; tooMany: boolean }> {
-  const { shifts } = await affectedShiftsOf(ctx, row.memberId, row, now, MAX_APPROVE_SHIFTS + 1);
-  return { shifts: shifts.slice(0, MAX_APPROVE_SHIFTS), tooMany: shifts.length > MAX_APPROVE_SHIFTS };
+): Promise<{ shifts: Doc<"shifts">[]; clockedIn: Doc<"shifts">[]; tooMany: boolean }> {
+  const { shifts, clockedIn } = await affectedShiftsOf(ctx, row.memberId, row, now, MAX_APPROVE_SHIFTS + 1);
+  return {
+    shifts: shifts.slice(0, MAX_APPROVE_SHIFTS),
+    clockedIn,
+    tooMany: shifts.length + clockedIn.length > MAX_APPROVE_SHIFTS,
+  };
 }
 
 // What approving would do, for the approve dialog. Admin only. `now` is the
@@ -418,6 +422,9 @@ async function affectedShifts(
 //   started, soonest first ("These 2 shifts will become open shifts"),
 //   each with its home and `when` in that home's zone. Pass their ids back
 //   to approve as expectedShiftIds.
+// - clockedInShifts (Step 8a): their shifts overlapping it that they've
+//   already clocked in to; they stay theirs ("Jane is clocked in to 1 shift
+//   then; it stays theirs") and count as kept. Same shape as shifts.
 // - tooManyShifts: over 200 (approve refuses: "Approve a shorter
 //   request").
 // - coverageGaps: stretches inside those shifts when their home would have
@@ -426,23 +433,24 @@ async function affectedShifts(
 // - truncated: the coverage reads hit their budget (2,000 shifts across
 //   all homes), so gaps may be missing; homes past the budget show none.
 // Errors: NOT_FOUND (another org's).
+const affectedShiftValidator = v.object({
+  _id: v.id("shifts"),
+  homeId: v.id("homes"),
+  homeName: v.string(),
+  timezone: v.string(),
+  startsAt: v.number(),
+  endsAt: v.number(),
+  status: shiftStatusValidator,
+  when: v.string(),
+});
+
 export const approvePreview = adminQuery({
   args: { timeOffId: v.id("timeOff"), now: v.number() },
   returns: v.object({
     request: v.object({ ...timeOffFields, requesterName: v.union(v.string(), v.null()) }),
     decidable: v.boolean(),
-    shifts: v.array(
-      v.object({
-        _id: v.id("shifts"),
-        homeId: v.id("homes"),
-        homeName: v.string(),
-        timezone: v.string(),
-        startsAt: v.number(),
-        endsAt: v.number(),
-        status: shiftStatusValidator,
-        when: v.string(),
-      }),
-    ),
+    shifts: v.array(affectedShiftValidator),
+    clockedInShifts: v.array(affectedShiftValidator),
     tooManyShifts: v.boolean(),
     coverageGaps: v.array(
       v.object({
@@ -458,9 +466,9 @@ export const approvePreview = adminQuery({
   }),
   handler: async (ctx, args) => {
     const row = await getOwned(ctx, "timeOff", args.timeOffId);
-    const { shifts, tooMany } = await affectedShifts(ctx, row, args.now);
+    const { shifts, clockedIn, tooMany } = await affectedShifts(ctx, row, args.now);
     const homes = new Map<Id<"homes">, Doc<"homes">>();
-    for (const shift of shifts) {
+    for (const shift of [...shifts, ...clockedIn]) {
       if (!homes.has(shift.homeId)) homes.set(shift.homeId, await getOwned(ctx, "homes", shift.homeId));
     }
     // One range per home around the opened shifts, sharing one read budget.
@@ -485,6 +493,19 @@ export const approvePreview = adminQuery({
     }
     const truncated = checked.size < homes.size;
     const opening = shifts.filter((s) => checked.has(s.homeId));
+    const view = (s: Doc<"shifts">) => {
+      const home = homes.get(s.homeId)!;
+      return {
+        _id: s._id,
+        homeId: home._id,
+        homeName: home.name,
+        timezone: home.timezone,
+        startsAt: s.startsAt,
+        endsAt: s.endsAt,
+        status: s.status,
+        when: formatShiftWhen(s.startsAt, s.endsAt, home.timezone),
+      };
+    };
     const gaps = coverageGaps(opening, homeShifts).map((gap) => {
       const home = homes.get(gap.homeId)!;
       return {
@@ -499,19 +520,8 @@ export const approvePreview = adminQuery({
     return {
       request: { ...toView(row, args.now), requesterName: await memberName(ctx, row.memberId) },
       decidable: row.status === "pending" && row.endsAt > args.now,
-      shifts: shifts.map((s) => {
-        const home = homes.get(s.homeId)!;
-        return {
-          _id: s._id,
-          homeId: home._id,
-          homeName: home.name,
-          timezone: home.timezone,
-          startsAt: s.startsAt,
-          endsAt: s.endsAt,
-          status: s.status,
-          when: formatShiftWhen(s.startsAt, s.endsAt, home.timezone),
-        };
-      }),
+      shifts: shifts.map(view),
+      clockedInShifts: clockedIn.map(view),
       tooManyShifts: tooMany,
       coverageGaps: gaps,
       truncated,
@@ -538,6 +548,8 @@ async function getDecidable(ctx: OrgCtx, timeOffId: Id<"timeOff">, now: number) 
 // unassignShift: one shifts.update audit row each with { timeOffId, via:
 // "timeOff.approve" }, and the requester's pending drop on it approved. No
 // shiftRemoved or drop notice: the decision notice speaks for them.
+// Shifts they already clocked in to (hasPunches) are never opened: they
+// stay theirs and count in keptShifts (Step 8a).
 // Always: the requester's pending claims on shifts overlapping it are
 // cancelled (closedBecause timeOffApproved, no requestDecided).
 // The requester gets timeOffDecided "approved" with the counts, emailed.
@@ -563,7 +575,7 @@ export const approve = adminMutation({
     const row = await getDecidable(ctx, args.timeOffId, now);
     const requester = await getOwned(ctx, "members", row.memberId);
     if (requester.status !== "active") throw appError("CONFLICT", "That person is no longer active.");
-    const { shifts, tooMany } = await affectedShifts(ctx, row, now);
+    const { shifts, clockedIn, tooMany } = await affectedShifts(ctx, row, now);
     if (tooMany) throw appError("VALIDATION", tooManyMessage);
     const expected = new Set<Id<"shifts">>(args.expectedShiftIds);
     if (expected.size !== shifts.length || shifts.some((s) => !expected.has(s._id))) {
@@ -590,7 +602,8 @@ export const approve = adminMutation({
     }
     const counts = {
       openedShiftCount: keep ? 0 : shifts.length,
-      keptShiftCount: keep ? shifts.length : 0,
+      // Shifts they clocked in to always stay theirs (Step 8a).
+      keptShiftCount: (keep ? shifts.length : 0) + clockedIn.length,
       cancelledClaimCount: claims.length,
     };
     await closeTimeOff(ctx, row, "approved", { auditExtra: counts });

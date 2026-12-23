@@ -14,6 +14,10 @@ export type WeekShift = {
   status: "draft" | "published";
   note?: string;
   needsNewTime: boolean;
+  // Someone clocked in to it (Step 8, admin rows only): it keeps its person
+  // and home and can't be deleted; only its times can change. Staff rows
+  // leave it out.
+  hasPunches?: boolean;
 };
 
 export type WeekMember = {

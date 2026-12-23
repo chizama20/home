@@ -36,14 +36,17 @@ export type LiveStatus = "pending" | "approved";
 //   SHIFT_LOOKBACK_MS), startsAt), counted when it ends after startsAt (a
 //   member's shifts never overlap, so only the latest can reach in);
 // - inside: shifts starting in [max(now, startsAt), endsAt), up to `cap`.
-// Soonest first. `full`: the inside read hit `cap`, so more may exist.
+// Soonest first. Shifts the member already clocked in to (hasPunches,
+// Step 8a) are never opened: they come back separately in `clockedIn`
+// (treated as started; they stay theirs). `full`: the inside read hit
+// `cap`, so more may exist.
 export async function affectedShiftsOf(
   ctx: QueryCtx & { orgId: Id<"orgs"> },
   memberId: Id<"members">,
   span: { startsAt: number; endsAt: number },
   now: number,
   cap: number,
-): Promise<{ shifts: Doc<"shifts">[]; full: boolean }> {
+): Promise<{ shifts: Doc<"shifts">[]; clockedIn: Doc<"shifts">[]; full: boolean }> {
   const shifts: Doc<"shifts">[] = [];
   const straddleFrom = Math.max(now, span.startsAt - SHIFT_LOOKBACK_MS);
   if (straddleFrom < span.startsAt) {
@@ -68,7 +71,12 @@ export async function affectedShiftsOf(
     })
     .take(cap);
   shifts.push(...inside);
-  return { shifts: shifts.filter((s) => s.orgId === ctx.orgId), full: inside.length >= cap };
+  const mine = shifts.filter((s) => s.orgId === ctx.orgId);
+  return {
+    shifts: mine.filter((s) => s.hasPunches !== true),
+    clockedIn: mine.filter((s) => s.hasPunches === true),
+    full: inside.length >= cap,
+  };
 }
 
 // A request as every screen reads it (timeOff.mine / approvePreview,

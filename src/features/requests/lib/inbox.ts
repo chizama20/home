@@ -178,6 +178,12 @@ export function affectedShiftsLead(count: number, keep: boolean, who: Who): stri
   return count === 1 ? `${these} becomes an open shift.` : `${these} become open shifts.`;
 }
 
+// Above the shifts they've already clocked in to (Step 8a): these always
+// stay theirs. "This shift stays assigned (clocked in).", "These 2 shifts
+// stay assigned (clocked in)."
+export const clockedInShiftsLead = (count: number) =>
+  count === 1 ? "This shift stays assigned (clocked in)." : `These ${count} shifts stay assigned (clocked in).`;
+
 // Under "Keep them assigned".
 export const keepShiftsHint = (who: Who) =>
   `${who.isSelf ? "You stay" : `${requesterName(who.requesterName)} stays`} on these shifts. Find cover or change them yourself.`;

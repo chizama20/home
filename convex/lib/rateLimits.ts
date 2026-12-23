@@ -36,4 +36,8 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   shiftEmailOrg: { kind: "token bucket", rate: 300, period: HOUR, capacity: 300 },
   // ...and keyed by memberId, so repeated edits can't flood one inbox.
   shiftEmailMember: { kind: "token bucket", rate: 20, period: HOUR, capacity: 20 },
+  // Resident document upload URLs (Step 10b), keyed by memberId.
+  residentUpload: { kind: "token bucket", rate: 60, period: HOUR, capacity: 60 },
+  // Resident file fetches through POST /resident-files, keyed by memberId.
+  residentFileFetch: { kind: "token bucket", rate: 600, period: HOUR, capacity: 600 },
 });

@@ -10,6 +10,7 @@ import {
   minutesToWallTime,
   resolveWallTime,
   startOfLocalDay,
+  wallTimeOccurrences,
   weekBounds,
   weekStartDate,
   zonedWallToUtc,
@@ -357,5 +358,27 @@ describe("Step 7 additions", () => {
     expectValidation(() => minutesToWallTime(1440));
     expectValidation(() => minutesToWallTime(-15));
     expectValidation(() => minutesToWallTime(7.5));
+  });
+});
+
+describe("wallTimeOccurrences", () => {
+  test("one, fold, gap, and another zone", () => {
+    expect(wallTimeOccurrences("2026-12-15", "06:58", DET)).toEqual({
+      kind: "one",
+      ms: zonedWallToUtc("2026-12-15", "06:58", DET),
+    });
+    expect(wallTimeOccurrences("2026-11-01", "01:30", DET)).toEqual({
+      kind: "fold",
+      first: 1793511000000,
+      second: 1793514600000,
+    });
+    const gap = wallTimeOccurrences("2026-03-08", "02:30", DET);
+    expect(gap).toEqual({ kind: "gap", gapEndsAt: Date.parse("2026-03-08T07:00:00Z") });
+    // London falls back at 2:00 BST on Oct 25, 2026: 1:30 happens twice.
+    expect(wallTimeOccurrences("2026-10-25", "01:30", "Europe/London")).toEqual({
+      kind: "fold",
+      first: Date.parse("2026-10-25T00:30:00Z"),
+      second: Date.parse("2026-10-25T01:30:00Z"),
+    });
   });
 });

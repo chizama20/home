@@ -3,7 +3,6 @@ import { HomeSwitcherSkeleton } from "./home-switcher";
 import { HeaderFrame, MobileNavFrame, RailFrame, ShellFrame } from "./shell-frame";
 
 const RAIL_ITEMS = 6;
-const TAB_ITEMS = 5;
 
 // Shown while the org loads, during sign-out and while redirecting away.
 export const AppShellSkeleton = () => (
@@ -56,15 +55,10 @@ export const AppShellSkeleton = () => (
         </HeaderFrame>
       }
       mobileNav={
+        // The tab bar's height with no tabs: staff have 4 and admins 5, and
+        // the role isn't known yet, so placeholders would shift on load.
         <MobileNavFrame>
-          <div className="flex">
-            {Array.from({ length: TAB_ITEMS }, (_, i) => (
-              <div key={i} className="flex min-h-14 flex-1 flex-col items-center justify-center gap-1">
-                <Skeleton className="size-5" />
-                <Skeleton className="h-3 w-10" />
-              </div>
-            ))}
-          </div>
+          <div className="min-h-14" />
         </MobileNavFrame>
       }
     >

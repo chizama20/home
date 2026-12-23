@@ -2,7 +2,15 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-@custom-variant dark (&:is(.dark *));
+/* Dark mode is for screens only: printing always uses the light tokens, so
+   dark text lands on white paper. */
+@custom-variant dark {
+  @media screen {
+    &:is(.dark *) {
+      @slot;
+    }
+  }
+}
 
 @theme inline {
   --color-background: var(--background);
@@ -87,40 +95,49 @@
   --sidebar-ring: #8DB0EC;
 }
 
-.dark {
-  --background: #0B1526;
-  --foreground: #E6EBF3;
-  --card: #12233F;
-  --card-foreground: #E6EBF3;
-  --popover: #12233F;
-  --popover-foreground: #E6EBF3;
-  --primary: #8DB0EC;
-  --primary-foreground: #0B1526;
-  --secondary: #1A2B47;
-  --secondary-foreground: #E6EBF3;
-  --muted: #1A2B47;
-  --muted-foreground: #9AA7BD;
-  --accent: #1F3559;
-  --accent-foreground: #E6EBF3;
-  --destructive: #F87171;
-  --success: #4ADE80;
-  --warning: #FBBF24;
-  --border: #22365A;
-  --input: #22365A;
-  --ring: #8DB0EC;
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: #0E1C33;
-  --sidebar-foreground: #9AA7BD;
-  --sidebar-primary: #8DB0EC;
-  --sidebar-primary-foreground: #12233F;
-  --sidebar-accent: #1A2B47;
-  --sidebar-accent-foreground: #FFFFFF;
-  --sidebar-border: #1A2B47;
-  --sidebar-ring: #8DB0EC;
+@media screen {
+  .dark {
+    --background: #0B1526;
+    --foreground: #E6EBF3;
+    --card: #12233F;
+    --card-foreground: #E6EBF3;
+    --popover: #12233F;
+    --popover-foreground: #E6EBF3;
+    --primary: #8DB0EC;
+    --primary-foreground: #0B1526;
+    --secondary: #1A2B47;
+    --secondary-foreground: #E6EBF3;
+    --muted: #1A2B47;
+    --muted-foreground: #9AA7BD;
+    --accent: #1F3559;
+    --accent-foreground: #E6EBF3;
+    --destructive: #F87171;
+    --success: #4ADE80;
+    --warning: #FBBF24;
+    --border: #22365A;
+    --input: #22365A;
+    --ring: #8DB0EC;
+    --chart-1: oklch(0.87 0 0);
+    --chart-2: oklch(0.556 0 0);
+    --chart-3: oklch(0.439 0 0);
+    --chart-4: oklch(0.371 0 0);
+    --chart-5: oklch(0.269 0 0);
+    --sidebar: #0E1C33;
+    --sidebar-foreground: #9AA7BD;
+    --sidebar-primary: #8DB0EC;
+    --sidebar-primary-foreground: #12233F;
+    --sidebar-accent: #1A2B47;
+    --sidebar-accent-foreground: #FFFFFF;
+    --sidebar-border: #1A2B47;
+    --sidebar-ring: #8DB0EC;
+  }
+}
+
+/* next-themes sets color-scheme inline on <html>; paper is always light. */
+@media print {
+  html {
+    color-scheme: light !important;
+  }
 }
 
 html,

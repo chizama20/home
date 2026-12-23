@@ -31,6 +31,8 @@ import {
   timeOffByMember,
 } from "./lib/scheduleWarnings";
 import { orgTimeOff, overlappingTimeOff } from "./lib/timeOff";
+import { assertShiftStillMatchesPunches, memberName, scheduleMissedCheck } from "./lib/punches";
+import { missedClockOutDue } from "./lib/punchRules";
 import { findOverlappingShift, shiftSnapshot } from "./lib/shifts";
 import { pendingRequestsOf, resolveRequestsAfterShiftChange } from "./lib/shiftRequests";
 import { shiftStatusValidator } from "./lib/validators";
@@ -168,9 +170,13 @@ const weekShiftFields = {
   status: shiftStatusValidator,
   note: v.optional(v.string()),
   needsNewTime: v.boolean(),
+  // Admins only (Step 8a): someone clocked in to it, so it can't be
+  // deleted, reassigned or moved home, and its times must keep overlapping
+  // the clock-in. Absent for staff.
+  hasPunches: v.optional(v.boolean()),
 };
 
-function toWeekShift(s: Doc<"shifts">) {
+function toWeekShift(s: Doc<"shifts">, isAdmin: boolean) {
   return {
     _id: s._id,
     memberId: s.memberId ?? null,
@@ -179,6 +185,7 @@ function toWeekShift(s: Doc<"shifts">) {
     status: s.status,
     ...(s.note === undefined ? {} : { note: s.note }),
     needsNewTime: s.needsNewTime === true,
+    ...(isAdmin ? { hasPunches: s.hasPunches === true } : {}),
   };
 }
 
@@ -308,11 +315,11 @@ export const listWeek = orgQuery({
       timezone: home.timezone,
       members,
       shifts: inWeek.map((s) => ({
-        ...toWeekShift(s),
+        ...toWeekShift(s, isAdmin),
         // The range guarantees bounds[0] <= startsAt < bounds[7].
         dayIndex: bounds.findIndex((_, i) => s.startsAt < bounds[i + 1]),
       })),
-      continuing: continuing.map(toWeekShift),
+      continuing: continuing.map((s) => toWeekShift(s, isAdmin)),
       truncated:
         weekRows.length > MAX_SHIFTS_PER_HOME_WEEK ||
         earlierRows.length > MAX_SHIFTS_PER_HOME_WEEK,
@@ -407,6 +414,11 @@ const notifyArg = { notify: v.optional(v.boolean()) };
 // `notify` is ignored for drafts (staff can't see them). Pending shift
 // requests follow the change (lib/shiftRequests.ts
 // resolveRequestsAfterShiftChange, Step 6c).
+// A shift someone clocked in to (hasPunches, Step 8a) keeps its member and
+// home (CONFLICT, field memberId / homeId), and new times must still
+// overlap one of its punches (CONFLICT, field startTime; lib/punches.ts
+// assertShiftStillMatchesPunches). Ending an open punch's shift earlier
+// schedules an earlier missed clock-out check.
 export const update = adminMutation({
   args: { shiftId: v.id("shifts"), ...shiftFormFields, ...notifyArg },
   returns: v.null(),
@@ -423,6 +435,7 @@ export const update = adminMutation({
       fields.note === shift.note &&
       shift.needsNewTime !== true;
     if (unchanged) return null;
+    if (shift.hasPunches === true) await guardPunchedShift(ctx, shift, fields);
 
     // Explicit undefined clears memberId, note and needsNewTime.
     await ctx.db.patch("shifts", shift._id, {
@@ -453,7 +466,35 @@ export const update = adminMutation({
   },
 });
 
+// The Step 8a rules for editing a shift someone clocked in to (§6): same
+// member and home; new times still overlapping a punch; an earlier end
+// re-schedules the open punch's missed clock-out check.
+async function guardPunchedShift(
+  ctx: MemberCtx & MutationCtx,
+  shift: Doc<"shifts">,
+  fields: { homeId: Id<"homes">; memberId?: Id<"members">; startsAt: number; endsAt: number },
+): Promise<void> {
+  const moved = fields.memberId !== shift.memberId ? "memberId" : fields.homeId !== shift.homeId ? "homeId" : null;
+  if (moved !== null) {
+    const name = shift.memberId === undefined ? null : await memberName(ctx, shift.memberId);
+    throw appError(
+      "CONFLICT",
+      `${name ?? "Someone"} clocked in to this shift, so it can't move to someone else or another home.`,
+      moved,
+    );
+  }
+  if (fields.startsAt === shift.startsAt && fields.endsAt === shift.endsAt) return;
+  const home = await getOwned(ctx, "homes", shift.homeId);
+  const now = Date.now();
+  const open = await assertShiftStillMatchesPunches(ctx, shift, fields.startsAt, fields.endsAt, now, home.timezone);
+  if (open !== null && fields.endsAt < shift.endsAt) {
+    await scheduleMissedCheck(ctx, open._id, missedClockOutDue(open, { startsAt: fields.startsAt, endsAt: fields.endsAt }));
+  }
+}
+
 // Deletes a shift, past or future. Admin only. NOT_FOUND for another org's.
+// A shift someone clocked in to (hasPunches) can't be deleted (CONFLICT;
+// punches are kept, so their shift must be too).
 // Published shift: its member gets a shiftRemoved notification (and an
 // email when `notify`, default true, and it starts within 7 days), as
 // publishedChangeNoticesFor describes; the audit row's `after` records
@@ -464,6 +505,12 @@ export const remove = adminMutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const shift = await getOwned(ctx, "shifts", args.shiftId);
+    if (shift.hasPunches === true) {
+      throw appError(
+        "CONFLICT",
+        "Someone clocked in to this shift. Change its times instead, or unlink the clock-in first.",
+      );
+    }
     await ctx.db.delete("shifts", shift._id);
     const notify = args.notify ?? true;
     const changeNotices = await publishedChangeNoticesFor(ctx, shift, null, notify);

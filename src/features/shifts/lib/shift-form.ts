@@ -98,6 +98,14 @@ const FORM_FIELDS: ReadonlySet<string> = new Set<ShiftFormField>([
 
 export type FieldError = { field: ShiftFormField | "form"; message: string };
 
+// Why a clocked-in shift's person, home and Delete are locked (Step 8 §6).
+export const PUNCHED_SHIFT_TEXT = "Someone clocked in to this shift. You can still change its times.";
+
+// True when someone clocked in to the shift, so the schedule must keep it
+// with its person and home (the server refuses otherwise).
+export const isPunched = (shift: { hasPunches?: boolean } | null | undefined) =>
+  shift?.hasPunches === true;
+
 // A thrown error (client check or server) as the input it belongs to.
 // Errors about the home, or about nothing in particular, go to the form.
 export function toFieldError(err: unknown, fallback: string): FieldError {

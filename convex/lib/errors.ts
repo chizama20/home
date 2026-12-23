@@ -41,7 +41,48 @@ export type AppErrorField =
   | "ranges"
   | "startsOn"
   // The time-off request form (Step 7b).
-  | "startDate";
+  | "startDate"
+  // Punch time fields (Step 8a): an admin's clock-out, the person's "When
+  // did you leave?", and a clock-in time.
+  | "clockInAt"
+  | "clockOutAt"
+  | "leftAt"
+  // The Shift picker on a punch (Step 8b edit/add: linking a shift).
+  | "shiftId"
+  // The pay period form (Step 9a): the every-2-weeks "First period starts".
+  | "anchorDate"
+  // Resident forms (Step 10a; lib/residentRules.ts ResidentField). "address"
+  // and "email" above serve contacts too. "duplicate": the add dialog's
+  // same-person match (data in AppErrorData.duplicate).
+  | "lastName"
+  | "preferredName"
+  | "dob"
+  | "room"
+  | "mhwinId"
+  | "allergies"
+  | "diet"
+  | "mobility"
+  | "insuranceTypes"
+  | "genderIdentity"
+  | "formerAddress"
+  | "religiousPreference"
+  | "funeralArrangements"
+  | "admittedOn"
+  | "dischargedOn"
+  | "dischargeTo"
+  | "movedOn"
+  | "contactName"
+  | "organization"
+  | "phone"
+  | "altPhone"
+  | "duplicate"
+  // Documents and weights (Step 10b). "file": the upload's size or type.
+  | "file"
+  | "documentType"
+  | "title"
+  | "completedOn"
+  | "measuredOn"
+  | "pounds";
 
 export type AppErrorData = {
   code: AppErrorCode;
@@ -50,7 +91,27 @@ export type AppErrorData = {
   // RATE_LIMITED only: milliseconds until a retry can succeed. Absent when
   // unknown.
   retryAfter?: number;
+  // CONFLICT with field "duplicate" only (residents.create): the matching
+  // record, never its name or other resident data (§10).
+  duplicate?: DuplicateResident;
 };
+
+export type DuplicateResident = {
+  residentId: string;
+  status: "current" | "moved_out";
+  homeName: string;
+};
+
+// residents.create's same-person match: "Open their record" / "Move back
+// in" / "Add anyway". The message names no one.
+export function duplicateResidentError(duplicate: DuplicateResident): ConvexError<AppErrorData> {
+  return new ConvexError({
+    code: "CONFLICT",
+    message: "This person may already have a record.",
+    field: "duplicate",
+    duplicate,
+  });
+}
 
 // Usage: `throw appError("CONFLICT", "That URL is taken", "slug")`.
 // Pass `field` only when the error is about one form input.

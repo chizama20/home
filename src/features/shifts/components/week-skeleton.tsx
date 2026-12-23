@@ -3,14 +3,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 const ROWS = 4;
 const DAYS = 7;
 
-// Same boxes as the grid (md and up) and the day list (phones), so nothing
-// jumps when the week arrives.
+// Same boxes, and the same switch, as the grid (a container at least 56rem
+// wide) and the day list (narrower), so nothing jumps when the week arrives.
 export const WeekSkeleton = () => (
-  <div aria-busy="true">
+  <div aria-busy="true" className="@container/week">
     <span role="status" className="sr-only">
       Loading shifts
     </span>
-    <div className="hidden overflow-hidden rounded-lg border border-border bg-card md:block">
+    <div className="hidden overflow-hidden rounded-lg border border-border bg-card @4xl/week:block">
       <div className="flex border-b border-border">
         <div className="w-44 shrink-0 border-r border-border px-3 py-2">
           <Skeleton className="h-4 w-14" />
@@ -35,7 +35,7 @@ export const WeekSkeleton = () => (
         </div>
       ))}
     </div>
-    <div className="space-y-3 md:hidden">
+    <div className="max-w-3xl space-y-3 @4xl/week:hidden">
       <Skeleton className="h-14 w-full rounded-lg" />
       <div className="divide-y divide-border rounded-lg border border-border bg-card">
         {Array.from({ length: ROWS }, (_, row) => (

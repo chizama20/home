@@ -18,6 +18,7 @@ import { useCurrentOrg } from "@/features/orgs/components/current-org-provider";
 import { orgPath } from "@/features/orgs/sections";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { useMembers, type Member, type MemberStatus } from "../api/use-members";
+import { useOpenPunch } from "../api/use-open-punch";
 import { deactivatedNotice, memberName, pendingInviteFor } from "../lib/member-copy";
 import { memberChangeFollowUp, type MemberChange } from "../lib/member-follow-up";
 import { ChangeRoleDialog } from "./change-role-dialog";
@@ -168,10 +169,11 @@ export const TeamScreen = () => {
   };
 
   const target = action?.member;
+  const openPunch = useOpenPunch(target && action?.kind === "deactivate" ? target._id : null);
 
   return (
     <div className="max-w-3xl space-y-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <p className="text-sm text-muted-foreground">
             Invite people by email. They join when they accept.
@@ -317,6 +319,7 @@ export const TeamScreen = () => {
           member={target}
           open={actionOpen}
           onOpenChange={setActionOpen}
+          openPunch={openPunch ?? null}
           onDeactivated={(opened) =>
             onMemberChanged(target, { kind: "deactivate" }, deactivatedNotice(target, opened))
           }

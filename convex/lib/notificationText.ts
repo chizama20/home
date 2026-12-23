@@ -2,8 +2,9 @@
 // notification's kind, ids and instants at read/send time. Free of server
 // imports. Prints only the home name, dates and times: never a shift note,
 // never anything about residents (PLAN.md §11, Dec 20 and Dec 21).
-import { localDateString } from "./localTime";
-import { formatMonthDay, formatShiftWhen } from "./shiftFormat";
+import { formatShortDate, formatWeekday, localDateString } from "./localTime";
+import { formatPunchClock, formatPunchRange } from "./punchRules";
+import { formatClock, formatMonthDay, formatShiftWhen } from "./shiftFormat";
 
 export type ShiftNoticeKind = "shiftAssigned" | "shiftChanged" | "shiftRemoved";
 
@@ -187,26 +188,136 @@ export function timeOffNoticeText(notice: TimeOffNoticeFields): { title: string;
   }
 }
 
+// Punch notices (Steps 8a and 8b). They keep the punch's instants and
+// read in the home's zone. Never a note or a fix reason.
+export type PunchNoticeFields =
+  | { kind: "missedClockOut"; clockInAt: number }
+  | {
+      kind: "missedClockOutAlert";
+      subjectName: string | null;
+      clockInAt: number;
+      shiftEndsAt?: number;
+    }
+  | {
+      kind: "punchEdited";
+      action: "edited" | "added" | "voided" | "checked";
+      clockInAt: number;
+      clockOutAt?: number;
+    }
+  | { kind: "correctionRequested"; subjectName: string | null; clockInAt: number }
+  | {
+      kind: "correctionDecided";
+      outcome: "approved" | "changed" | "denied" | "closed";
+      clockInAt: number;
+      clockOutAt?: number;
+    };
+
+
+// "Tue 7:00 AM" (or "Sun 1:30 AM EST" inside a fall-back hour).
+function punchSince(ms: number, timeZone: string): string {
+  return `${formatWeekday(localDateString(ms, timeZone))} ${formatPunchClock(ms, timeZone)}`;
+}
+
+// A missed clock-out notice's title and one-line body.
+export function punchNoticeText(
+  notice: PunchNoticeFields,
+  home: NoticeHome,
+): { title: string; body: string } {
+  const since = punchSince(notice.clockInAt, home.timezone);
+  if (notice.kind === "missedClockOut") {
+    return {
+      title: "Still clocked in",
+      body: `You're still clocked in at ${home.name} since ${since}. Clock out, or tell us when you left.`,
+    };
+  }
+  // "Tue, Dec 1 at Merritt".
+  const dayAt = `${formatShortDate(localDateString(notice.clockInAt, home.timezone))} at ${home.name}`;
+  if (notice.kind === "punchEdited") {
+    const range = formatPunchRange(notice.clockInAt, notice.clockOutAt, home.timezone);
+    switch (notice.action) {
+      case "edited":
+        return { title: "Hours changed", body: `An admin changed your hours for ${dayAt}: ${range}.` };
+      case "checked":
+        return { title: "Hours checked", body: `An admin checked your hours for ${dayAt}: ${range}.` };
+      case "added":
+        return { title: "Hours added", body: `An admin added hours for you for ${dayAt}: ${range}.` };
+      case "voided":
+        return { title: "Clock-in removed", body: `An admin removed your clock-in for ${dayAt}.` };
+    }
+  }
+  if (notice.kind === "correctionRequested") {
+    return {
+      title: "Hours fix requested",
+      body: `${notice.subjectName ?? "Someone"} asked to fix their hours for ${dayAt}.`,
+    };
+  }
+  if (notice.kind === "correctionDecided") {
+    const range = formatPunchRange(notice.clockInAt, notice.clockOutAt, home.timezone);
+    switch (notice.outcome) {
+      case "approved":
+        return { title: "Fix approved", body: `Your hours for ${dayAt} were approved: ${range}.` };
+      case "changed":
+        return { title: "Fix approved", body: `Your hours for ${dayAt} were set to ${range} by an admin.` };
+      case "denied":
+        return { title: "Fix not approved", body: `Your fix for ${dayAt} wasn't approved.` };
+      case "closed":
+        return {
+          title: "Fix closed",
+          body: `Your fix for ${dayAt} was closed because an admin changed that punch.`,
+        };
+    }
+  }
+  let ended = "";
+  if (notice.shiftEndsAt !== undefined) {
+    const endDate = localDateString(notice.shiftEndsAt, home.timezone);
+    const day = endDate === localDateString(notice.clockInAt, home.timezone) ? "" : `${formatWeekday(endDate)} `;
+    ended = ` (shift ended ${day}${formatClock(notice.shiftEndsAt, home.timezone)})`;
+  }
+  return {
+    title: "Missed clock-out",
+    body: `${notice.subjectName ?? "Someone"} is still clocked in at ${home.name} since ${since}${ended}.`,
+  };
+}
+
 // Where a notice opens, as a path under the site (S4), used by
 // notifications.list and the emails alike:
 // - the member's own shift kinds -> My shifts on that week;
 // - timeOffDecided -> the member's time off list;
 // - admin kinds (dropRequested, timeOffRequested, timeOffCancelled) -> the
-//   Requests inbox.
+//   Requests inbox;
+// - missedClockOut -> Dash (the clock card asks "When did you leave?");
+// - missedClockOutAlert, correctionRequested -> the Requests inbox;
+// - punchEdited, correctionDecided -> My hours on the punch's week.
 export function noticeLink(
   notice:
     | {
-        kind: "shiftsPublished" | ShiftNoticeKind | "requestDecided";
+        kind: "shiftsPublished" | ShiftNoticeKind | "requestDecided" | "punchEdited" | "correctionDecided";
         weekDate: string;
       }
-    | { kind: "dropRequested" | "timeOffRequested" | "timeOffCancelled" | "timeOffDecided" },
+    | {
+        kind:
+          | "dropRequested"
+          | "timeOffRequested"
+          | "timeOffCancelled"
+          | "timeOffDecided"
+          | "missedClockOut"
+          | "missedClockOutAlert"
+          | "correctionRequested";
+      },
   slug: string,
 ): string {
   switch (notice.kind) {
     case "dropRequested":
     case "timeOffRequested":
     case "timeOffCancelled":
+    case "missedClockOutAlert":
+    case "correctionRequested":
       return `/${slug}/dash/requests`;
+    case "punchEdited":
+    case "correctionDecided":
+      return `/${slug}/time?week=${notice.weekDate}`;
+    case "missedClockOut":
+      return `/${slug}/dash`;
     case "timeOffDecided":
       return `/${slug}/my-shifts/time-off`;
     default:

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ComponentProps } from "react";
+import { ClockIcon } from "lucide-react";
 
 import {
   AlertDialog,
@@ -15,9 +16,19 @@ import {
 import { FormAlert } from "@/components/form-alert";
 import { useCurrentOrg } from "@/features/orgs/components/current-org-provider";
 import { getErrorMessage } from "@/lib/errors";
+import { useNow } from "@/lib/use-now";
 import type { Member } from "../api/use-members";
 import { useDeactivateMember } from "../api/use-deactivate-member";
-import { memberName, type OpenedShifts } from "../lib/member-copy";
+import {
+  clockedInWarning,
+  memberName,
+  type OpenedShifts,
+  type OpenPunch,
+} from "../lib/member-copy";
+
+// Re-read the clock each minute so "since 6:58 AM" gains its date after
+// midnight while the dialog is open.
+const CLOCK_TICK_MS = 60_000;
 
 interface DeactivateMemberDialogProps {
   member: Member;
@@ -27,6 +38,10 @@ interface DeactivateMemberDialogProps {
   // dialog closes on success, so `finalFocus` can already tell a deactivate
   // from a cancel.
   onDeactivated: (opened: OpenedShifts) => void;
+  // Their open clock-in, if any (punches.openOf, Step 8): a warning above
+  // the buttons. Deactivating still works; the clock-in is flagged for an
+  // admin to close.
+  openPunch?: OpenPunch | null;
   // Where focus goes when the dialog closes (Base UI AlertDialog.Popup).
   finalFocus?: ComponentProps<typeof AlertDialogContent>["finalFocus"];
 }
@@ -39,8 +54,10 @@ export const DeactivateMemberDialog = ({
   open,
   onOpenChange,
   onDeactivated,
+  openPunch = null,
   finalFocus,
 }: DeactivateMemberDialogProps) => {
+  const now = useNow(CLOCK_TICK_MS);
   const { name: orgName } = useCurrentOrg();
   const { deactivateMember, isPending } = useDeactivateMember();
   const [error, setError] = useState<string | null>(null);
@@ -76,6 +93,12 @@ export const DeactivateMemberDialog = ({
               : `They'll lose access to ${orgName} right away. Their upcoming shifts become open shifts. Their history is kept, and you can reactivate them from the Deactivated tab.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {openPunch !== null && (
+          <p className="flex items-start gap-2 rounded-md bg-warning/10 p-3 text-sm break-words text-foreground">
+            <ClockIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+            {clockedInWarning(member, openPunch, now)}
+          </p>
+        )}
         {error && <FormAlert>{error}</FormAlert>}
         <AlertDialogFooter>
           <AlertDialogCancel size="lg" className="h-11" disabled={isPending}>

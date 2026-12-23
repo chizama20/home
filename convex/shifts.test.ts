@@ -613,6 +613,7 @@ describe("shifts.listWeek", () => {
         dayIndex: 0,
         status: "draft",
         needsNewTime: false,
+        hasPunches: false,
       },
       {
         _id: overnight,
@@ -623,6 +624,7 @@ describe("shifts.listWeek", () => {
         status: "draft",
         note: "Night",
         needsNewTime: false,
+        hasPunches: false,
       },
     ]);
   });
@@ -733,6 +735,7 @@ describe("shifts.listWeek", () => {
         endsAt: zonedWallToUtc("2026-03-16", "09:00", TZ),
         status: "draft",
         needsNewTime: false,
+        hasPunches: false,
       },
       {
         _id: overnight,
@@ -741,6 +744,7 @@ describe("shifts.listWeek", () => {
         endsAt: zonedWallToUtc("2026-03-15", "07:00", TZ),
         status: "published",
         needsNewTime: false,
+        hasPunches: false,
       },
     ]);
 

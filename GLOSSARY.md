@@ -115,7 +115,7 @@ A Member asking for Time Off. An Admin approves or denies it. It is a pending ti
 _Avoid_: bare "pending" (say "pending time-off request"), leave request, PTO request
 
 **Requests Inbox**:
-The one place an Admin answers what Staff have asked for: Shift Requests, Time-Off Requests and Correction Requests together, soonest first.
+The one place an Admin answers what Staff have asked for: Shift Requests and Time-Off Requests together, soonest first, plus the Punches waiting to be checked after a Missed Clock-out, and Correction Requests.
 _Avoid_: approval queue (in UI copy), tasks, to-dos
 
 **Coverage Gap**:
@@ -153,7 +153,7 @@ A Punch not tied to any Shift, made when someone clocks in without being on the 
 _Avoid_: extra shift, off-schedule shift, ad-hoc punch
 
 **Missed Clock-out**:
-An Open Punch still open well after it should have ended: 30 minutes after its Shift ends, or 12 hours after clock-in for an Unscheduled Punch. The person and the Admins are told, but the Punch is never closed for them: a person always says when it really ended.
+An Open Punch still open well after it should have ended: 30 minutes after its Shift ends, or 12 hours after clock-in for an Unscheduled Punch. The person and the Admins are told, and the Punch is never closed for them. The person clocks out or says when they left, or an Admin sets the clock-out. Either way, the Punch waits for an Admin to check it before it can be paid.
 _Avoid_: auto clock-out, forgotten punch, stale punch
 
 **Who's On Now**:
@@ -161,16 +161,88 @@ The Admin's view of one Home at this moment: who is clocked in there, who should
 _Avoid_: roster, attendance, live staff
 
 **Punch Edit**:
-An Admin changing a Punch's times, Home or Shift, setting its clock-out, adding a forgotten Punch, or Voiding one. Each needs a short note saying why, seen only by Admins, and the Punch keeps its original times and every change. The Member is told their hours changed, but never sees the note.
+An Admin changing a Punch's times, Home or Shift, setting its clock-out, confirming a Punch waiting to be checked, adding a forgotten Punch, or Voiding one. Each needs a short note saying why, seen only by Admins, and the Punch keeps its original times and every change. The Member is told their hours changed, but never sees the note.
 _Avoid_: adjustment, override, timesheet edit
 
 **Correction Request**:
-A Member telling an Admin a Punch is wrong, through the Requests Inbox: either saying when they left after a Missed Clock-out, or asking for a fix to a finished Punch's times. Staff never edit Punches themselves. A reported leaving time counts straight away and waits for an Admin to confirm or change it; a fix changes nothing until approved. It has no time limit: it waits until answered.
+A Member asking an Admin, through the Requests Inbox, to fix a finished Punch's times. Staff never edit Punches themselves, and nothing changes until an Admin approves. It has no time limit: it waits until answered. Saying when you left after a Missed Clock-out is not a Correction Request; it closes the Punch, which then waits for an Admin to check it.
 _Avoid_: dispute, edit request, bare "pending" (say "pending correction request"); "Ask for a fix" is the button, not the term
 
 **Void**:
 Cancelling a Punch that shouldn't count, such as a clock-in by mistake. The Punch is kept, marked void, with who did it and why; it no longer counts toward hours. Punches are never deleted, and are kept at least three years.
 _Avoid_: delete, remove (in records), cancel
+
+## Timesheets
+
+**Pay Period**:
+The stretch of days an Org pays for at once: weekly, every 2 weeks, twice a month (1st–15th and 16th–end), or monthly, set once for the whole Org. Days and pay periods begin at midnight in the Org's payroll time zone. A change takes effect after the current Pay Period ends; if the new pattern doesn't start right then, one shorter transition period fills the gap. A Pay Period that has an Approved Timesheet never changes.
+_Avoid_: pay week, pay cycle, payroll period (in UI copy), week (that's the Workweek or the schedule week)
+
+**Workweek**:
+The fixed 7-day stretch overtime is counted in, starting on the Org's Week Start day. It is separate from the Pay Period: a twice-a-month Pay Period can end in the middle of a Workweek, and that Workweek's hours still count together. A change to its start day takes effect from the next week, never in the past.
+_Avoid_: pay week, overtime period, work period
+
+**Overtime**:
+Hours a Member works after their 40th hour in one Workweek, counted in order from the start of the week, across every Home and across Pay Periods. The app reports overtime hours only; the payroll provider works out the pay.
+_Avoid_: OT (in UI copy, except as a short column label), extra hours, time and a half (that's the pay, not the hours)
+
+**Timesheet**:
+One Member's hours for one Pay Period: regular hours, Overtime and the total, with each day's Punches and the Shifts they were scheduled for. Until it is approved it is worked out fresh from the Punches every time it is shown.
+_Avoid_: time card, hours report, punch list (that's the Punches themselves)
+
+**Approved Timesheet**:
+A Timesheet an Admin has checked and approved for payroll once its Pay Period is over and nothing is left to fix (no Open Punch, no Punch waiting to be checked, no waiting Correction Request, and every Shift with no clock-in settled). Approving keeps a frozen copy of the hours forever and locks the Punches behind them, so nobody can change approved hours without Reopening first.
+_Avoid_: closed, finalized, signed off, locked timesheet
+
+**Reopen**:
+An Admin undoing an approval so a Timesheet's Punches can be fixed, with a short note saying why. Approving it again keeps the earlier approved copy as history. Punches that also count toward another Approved Timesheet's Overtime (the start of a Workweek shared with the next Pay Period) stay locked until that one is reopened too.
+_Avoid_: unapprove, unlock, revert
+
+**Payroll ID**:
+The number or code a Member's payroll provider knows them by, set by an Admin. Optional, except for Export Presets that match people by it. Only Admins see it, and no two Members of an Org share one.
+_Avoid_: employee ID, employee number, file number (each provider's own name for it)
+
+**Export Preset**:
+A ready-made file layout for one payroll provider's import, such as ADP RUN or Paychex, used when downloading Approved Timesheets. The default is a basic spreadsheet (CSV) that most providers accept as-is; a preset may also need the Org's company code and a Payroll ID for each person.
+_Avoid_: integration (nothing is sent to the provider), template, export format (in UI copy)
+
+## Residents
+
+**Resident**:
+A person who lives, or has lived, in one of an Org's Homes. One Resident keeps a single record for as long as the Org is a customer, through moving out, moving back in and moving to another Home. A Resident is never deleted; one added by mistake is marked as entered in error.
+_Avoid_: client, patient, consumer, individual, member (that's a staff login's role)
+
+**Face Sheet**:
+The one-page summary of a Resident that every Staff member can see: name, age, room, Home, DNR, allergies, diet, mobility, and who to call. It is read-only for Staff; the rest of the Resident's record is for Admins.
+_Avoid_: profile (for the Staff view), resident summary, chart
+
+**DNR**:
+Whether a Resident has a valid do-not-resuscitate order: recorded as DNR, no DNR, or not recorded yet. It is the most prominent fact on the Face Sheet, because every Staff member must know it in a crisis. The signed order itself is a Resident Document.
+_Avoid_: code status, no-code, advance directive (that's the wider document type)
+
+**Discharge**:
+A Resident leaving a Home, on a given date, with where they went if known. Moving to another Home of the same Org is a Discharge from one Home and an admission to the other on the same day. The Resident's record is kept. In UI copy it is "Move out".
+_Avoid_: delete, archive, remove, deactivate
+
+**Resident Register**:
+A Home's list of every Resident who has ever lived there, in order of admission, with their date of birth, admission date, discharge date and where they went. Each stretch a Resident spends at one Home is one entry, so a Resident who moved between Homes appears in both Registers. It is kept for as long as the Home is licensed.
+_Avoid_: census, roster, history, moved-out list
+
+**Compliance Due Date**:
+The date by which a Resident's next required record is due: the assessment plan, resident care agreement and health care appraisal each a year after the last one was completed, and a weight every calendar month. Each is shown as done, due soon, overdue or missing. Only Admins see them.
+_Avoid_: deadline, reminder, expiry, renewal
+
+**Resident Document**:
+A signed or scanned form kept in a Resident's record, such as an assessment plan, care agreement, health care appraisal, discharge notice or advance directive, with the date it was signed or completed. A newer one of the same type replaces it for Compliance Due Dates; the older one is kept. A document added by mistake is removed from view, never deleted. Only Admins see documents, except those marked "Staff can view".
+_Avoid_: file, attachment, upload, form (for the stored copy)
+
+**Access Log**:
+The record of who looked at resident information and when: opening a Home's Resident list, opening a Resident, and viewing or downloading a Resident Document. It is written before the information is shown, only Admins can see it, and it is kept for six years. It is separate from the Audit Log, which records changes.
+_Avoid_: audit log (that's changes), activity, view history, tracking
+
+**Operator Exit**:
+What happens when an Org stops using the app: the Org's Admins download a full copy of their records, the Org is suspended, and after a 30-day wait its data is permanently deleted. It is the only time anything in the app is deleted for good, and only a Platform Admin can start it or call it off.
+_Avoid_: account deletion, cancellation, offboarding, purge
 
 ## Records
 

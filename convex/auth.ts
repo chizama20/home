@@ -198,9 +198,21 @@ export function googleProfileToUser(googleProfile: GoogleProfile) {
   };
 }
 
+// Sessions end after 12 hours without a token refresh, and after 7 days
+// whatever happens (docs/step-10-phase0-domain-model.md §9.1). In code so dev
+// and prod can't drift. Config names from @convex-dev/auth 0.0.100
+// (dist/server/types.d.ts session.*; used in implementation/sessions.js:43
+// and refreshTokens.js:6). The client idle tracker covers open tabs.
+export const SESSION_INACTIVE_MS = 12 * 60 * 60 * 1000;
+export const SESSION_TOTAL_MS = 7 * 24 * 60 * 60 * 1000;
+
 export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
   providers: [
     Google({ profile: googleProfileToUser }),
     hardenedPassword,
   ],
+  session: {
+    inactiveDurationMs: SESSION_INACTIVE_MS,
+    totalDurationMs: SESSION_TOTAL_MS,
+  },
 });

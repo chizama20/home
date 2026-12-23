@@ -109,9 +109,11 @@ export const UserButton = ({ variant = "header", links, orgName }: UserButtonPro
                 align="end"
             >
                 <div className="flex flex-col gap-1 px-1.5 py-1.5">
-                    {name && <p className="text-sm font-medium leading-none">{name}</p>}
+                    {name && <p className="text-sm font-medium leading-snug break-words">{name}</p>}
                     {user.email && (
-                        <p className="truncate text-xs leading-none text-muted-foreground">{user.email}</p>
+                        <p title={user.email} className="truncate text-xs leading-none text-muted-foreground">
+                            {user.email}
+                        </p>
                     )}
                 </div>
                 <DropdownMenuSeparator />

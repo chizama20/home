@@ -92,7 +92,7 @@ export const HomesSettings = () => {
 
   return (
     <div className="max-w-3xl space-y-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <p className="text-sm text-muted-foreground">
             Each home keeps its own schedule and local time.
@@ -200,8 +200,10 @@ const HomeRow = ({ home, isOnlyHome, triggerRef, onEdit, onArchive }: HomeRowPro
   return (
     <li className="flex items-center gap-3 py-3 pr-2 pl-4">
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium">{home.name}</p>
-        <p className="truncate text-xs text-muted-foreground">
+        <p title={home.name} className="truncate text-sm font-medium">
+          {home.name}
+        </p>
+        <p title={home.address} className="truncate text-xs text-muted-foreground">
           {timezoneLabel(home.timezone)}
           {home.address && ` · ${home.address}`}
         </p>

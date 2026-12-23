@@ -9,8 +9,10 @@ import { mutation, query } from "./_generated/server";
 import { adminMutation, getActiveMember, requireUser } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { appError } from "./lib/errors";
-import { isWeekStartDay } from "./lib/localTime";
+import { isWeekStartDay, localDateString } from "./lib/localTime";
+import { planWorkweekChange } from "./lib/payPeriods";
 import { normalizeSlug, validateOrgName, validateSlug } from "./lib/slug";
+import { assertAfterApprovals, hasApprovals, loadPayrollRules, saveRules } from "./lib/timesheets";
 import { memberRoleValidator, orgStatusValidator } from "./lib/validators";
 
 // A person belongs to a handful of orgs; this bounds the list query.
@@ -290,11 +292,17 @@ export const resolveSlug = query({
 });
 
 // Sets the day the org's schedule week begins: 0 (Sunday) to 6 (Saturday).
-// Admin only. Existing shifts don't change; week views regroup. Unchanged:
-// no write, no audit row.
+// Admin only. Existing shifts don't change; week views regroup. Overtime's
+// workweek (payrollSettings.workweeks, Step 9 §2.1.2) follows: before any
+// approved timesheet at once; after, from the first new start day on or
+// after the next workweek (`overtimeFrom`; null when it applied at once),
+// never before the latest approval's end (S11; `today` from the server
+// clock). Unchanged: no write, no audit row. Errors: VALIDATION
+// weekStartDay; CONFLICT "That would change approved hours.", the version
+// cap.
 export const setWeekStartDay = adminMutation({
   args: { weekStartDay: v.number() },
-  returns: v.null(),
+  returns: v.object({ overtimeFrom: v.union(v.string(), v.null()) }),
   handler: async (ctx, args) => {
     if (!isWeekStartDay(args.weekStartDay)) {
       throw appError(
@@ -303,16 +311,45 @@ export const setWeekStartDay = adminMutation({
         "weekStartDay",
       );
     }
+    const now = Date.now();
     const current = ctx.org.weekStartDay ?? 0;
-    if (args.weekStartDay === current) return null;
-    await ctx.db.patch("orgs", ctx.orgId, { weekStartDay: args.weekStartDay });
+    const approvals = await hasApprovals(ctx);
+    const stored = await ctx.db
+      .query("payrollSettings")
+      .withIndex("by_orgId", (q) => q.eq("orgId", ctx.orgId))
+      .unique();
+    // Without a settings doc or approvals the default workweek follows the
+    // org (lib/timesheets.ts loadPayrollRules): nothing else to write.
+    let overtimeFrom: string | null = null;
+    let saveWeeks: (() => Promise<unknown>) | null = null;
+    if (stored !== null || approvals) {
+      const rules = await loadPayrollRules(ctx);
+      const plan = planWorkweekChange(
+        rules.workweeks,
+        localDateString(now, rules.timezone),
+        args.weekStartDay,
+        approvals,
+      );
+      overtimeFrom = plan.effectiveFrom;
+      if (approvals && plan.effectiveFrom !== null) {
+        await assertAfterApprovals(ctx, plan.effectiveFrom, rules.timezone);
+      }
+      if (plan.changed) {
+        saveWeeks = () => saveRules(ctx, rules, { workweeks: plan.workweeks }, now);
+      }
+    }
+    if (args.weekStartDay === current && saveWeeks === null) return { overtimeFrom };
+    if (args.weekStartDay !== current) {
+      await ctx.db.patch("orgs", ctx.orgId, { weekStartDay: args.weekStartDay });
+    }
+    if (saveWeeks !== null) await saveWeeks();
     await writeAudit(ctx, {
       action: "orgs.setWeekStartDay",
       table: "orgs",
       docId: ctx.orgId,
       before: { weekStartDay: current },
-      after: { weekStartDay: args.weekStartDay },
+      after: { weekStartDay: args.weekStartDay, overtimeFrom },
     });
-    return null;
+    return { overtimeFrom };
   },
 });

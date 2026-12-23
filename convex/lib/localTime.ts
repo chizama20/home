@@ -187,6 +187,54 @@ export function localTimeString(ms: number, timeZone: string): string {
   return `${pad(p.hour)}:${pad(p.minute)}`;
 }
 
+// A local date and wall time read as if they were UTC. Throws VALIDATION for
+// a malformed date or time.
+function wallAsUtc(date: string, time: string): number {
+  const { year, month, day } = requireDate(date);
+  const { hour, minute } = requireTime(time);
+  return Date.UTC(year, month - 1, day, hour, minute);
+}
+
+// Every instant whose wall reading in `timeZone` is `wall` (wallAsUtc),
+// earliest first: one normally, two in a fall-back fold, none in a
+// spring-forward gap. The offsets in force a day either side cover any
+// single transition near this wall time; each one that maps back to the
+// same wall time is valid.
+function instantsOf(wall: number, timeZone: string): number[] {
+  const offsets = new Set(
+    [wall - DAY_MS, wall, wall + DAY_MS].map((ms) => offsetAt(ms, timeZone)),
+  );
+  return [...offsets]
+    .map((offset) => wall - offset)
+    .filter((ms) => offsetAt(ms, timeZone) === wall - ms)
+    .sort((a, b) => a - b);
+}
+
+// Every instant a wall time on a local date can mean in `timeZone` (Step 8:
+// punch time fields, where the fold choice matters for pay):
+// - "one": the usual case;
+// - "fold": a repeated fall-back time; `first` is the earlier (daylight)
+//   occurrence, `second` the later (standard) one;
+// - "gap": a time that doesn't exist (spring-forward); `gapEndsAt` is the
+//   instant the clocks jump (its wall time is the first that exists again).
+// Shifts and availability keep resolveWallTime's first-occurrence policy.
+// Throws VALIDATION for a malformed date or time.
+export function wallTimeOccurrences(
+  date: string,
+  time: string,
+  timeZone: string,
+):
+  | { kind: "one"; ms: number }
+  | { kind: "fold"; first: number; second: number }
+  | { kind: "gap"; gapEndsAt: number } {
+  const valid = instantsOf(wallAsUtc(date, time), timeZone);
+  if (valid.length === 1) return { kind: "one", ms: valid[0] };
+  if (valid.length === 2) return { kind: "fold", first: valid[0], second: valid[1] };
+  const resolved = resolveWallTime(date, time, timeZone);
+  // instantsOf found none, so resolveWallTime took its gap branch.
+  return { kind: "gap", gapEndsAt: resolved.inGap ? resolved.gapEndsAt : resolved.ms };
+}
+
 // Resolves a wall time on a local date to an instant, the way Temporal's
 // "compatible" disambiguation does:
 // - a repeated time (fall-back fold) resolves to its first occurrence;
@@ -200,18 +248,8 @@ export function resolveWallTime(
   time: string,
   timeZone: string,
 ): { ms: number; inGap: false } | { ms: number; inGap: true; gapEndsAt: number } {
-  const { year, month, day } = requireDate(date);
-  const { hour, minute } = requireTime(time);
-  const wall = Date.UTC(year, month - 1, day, hour, minute);
-  // The offsets in force a day either side cover any single transition near
-  // this wall time; each one that maps back to the same wall time is valid.
-  const offsets = new Set(
-    [wall - DAY_MS, wall, wall + DAY_MS].map((ms) => offsetAt(ms, timeZone)),
-  );
-  const valid = [...offsets]
-    .map((offset) => wall - offset)
-    .filter((ms) => offsetAt(ms, timeZone) === wall - ms)
-    .sort((a, b) => a - b);
+  const wall = wallAsUtc(date, time);
+  const valid = instantsOf(wall, timeZone);
   if (valid.length > 0) return { ms: valid[0], inGap: false };
   // A gap: keep the offset from before the transition, which lands after it.
   const offsetBefore = offsetAt(wall - DAY_MS, timeZone);

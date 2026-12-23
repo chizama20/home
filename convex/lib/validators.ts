@@ -121,3 +121,64 @@ export const timeOffOutcomeValidator = v.union(
 
 // Why a time-off request was closed without a direct decision.
 export const timeOffClosedBecauseValidator = v.literal("memberDeactivated");
+
+// A punch's state (Step 8a). open ⇔ clockOutAt unset and not voided; a
+// voided punch keeps whatever times it had.
+export const punchStatusValidator = v.union(
+  v.literal("open"),
+  v.literal("closed"),
+  v.literal("voided"),
+);
+
+// How a punch's end was set: Clock out, the person's "When did you leave?",
+// or an admin.
+export const clockOutSourceValidator = v.union(
+  v.literal("clock"),
+  v.literal("reported"),
+  v.literal("admin"),
+);
+
+// A punch's home, shift and times, as edits[].before records them.
+export const punchTimesValidator = v.object({
+  homeId: v.id("homes"),
+  shiftId: v.optional(v.id("shifts")),
+  clockInAt: v.number(),
+  clockOutAt: v.optional(v.number()),
+});
+
+// What an admin did to a punch (Steps 8a and 8b).
+export const punchEditActionValidator = v.union(
+  v.literal("setClockOut"),
+  v.literal("confirm"),
+  v.literal("edit"),
+  v.literal("add"),
+  v.literal("void"),
+  v.literal("approveFix"),
+);
+
+// One admin change to a punch. `before` is the punch as it was (null for
+// add), so the original times are edits[0].before (or the punch itself
+// when unedited). `note` is admins only: never audited, notified or
+// emailed, never returned to staff. correctionId: the fix an approveFix
+// applied.
+export const punchEditValidator = v.object({
+  at: v.number(),
+  by: v.id("members"),
+  action: punchEditActionValidator,
+  before: v.union(punchTimesValidator, v.null()),
+  note: v.string(),
+  correctionId: v.optional(v.id("punchCorrections")),
+});
+
+// A fix request's state (Step 8b). closed: an admin edited or voided the
+// punch meanwhile (closedBecause).
+export const correctionStatusValidator = v.union(
+  v.literal("pending"),
+  v.literal("approved"),
+  v.literal("denied"),
+  v.literal("cancelled"),
+  v.literal("closed"),
+);
+
+// A closed punch's two instants, as a fix request records them.
+export const fixTimesValidator = v.object({ clockInAt: v.number(), clockOutAt: v.number() });

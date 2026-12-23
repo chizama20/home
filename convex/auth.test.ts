@@ -11,6 +11,17 @@ import { googleProfileToUser } from "./auth";
 import { rateLimiter } from "./lib/rateLimits";
 import { expectError, newTestWithComponents, type Test } from "./test.helpers";
 
+// Every password sign-up and sign-in runs Convex Auth's pure-JS scrypt
+// (N=16384, a few hundred ms each). Under the full parallel run CPU
+// contention pushed the multi-sign-in tests past vitest's 5s default, which
+// was the "flaky rate-limit tests" failure: a timeout, not limiter state
+// (each test has its own convexTest instance and component tables).
+vi.setConfig({ testTimeout: 30_000 });
+
+// The clock is frozen at this instant for every test, so token buckets
+// never refill mid-test and every limit is exact, however slow the run.
+const FROZEN_NOW = Date.UTC(2026, 0, 15, 12, 0, 0);
+
 const PASSWORD = "Passw0rdOne";
 const NEW_PASSWORD = "Passw0rdTwo";
 
@@ -69,7 +80,10 @@ beforeEach(() => {
   process.env.RESEND_TEST_MODE = "false";
   delete process.env.DEV_LOG_AUTH_LINKS;
   delete process.env.CONVEX_CLOUD_URL;
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+    now: FROZEN_NOW,
+  });
   vi.stubGlobal("fetch", () => Promise.reject(new Error("network disabled in tests")));
 });
 
@@ -125,7 +139,6 @@ async function getUser(t: Test, userId: Id<"users">) {
 describe("sign-up and email verification", () => {
   test("normalizes the email and withholds the session until the code is verified", async () => {
     const t = newTestWithComponents();
-    const before = Date.now();
     const result = await signUp(t, "  Ann.Smith@Example.COM ");
     expect(result.tokens).toBeNull();
 
@@ -138,8 +151,7 @@ describe("sign-up and email verification", () => {
     const row = await codeRow(t, account!._id);
     expect(row?.provider).toBe("password-verify");
     expect(row?.emailVerified).toBe("ann.smith@example.com");
-    expect(row!.expirationTime).toBeGreaterThanOrEqual(before + 15 * 60 * 1000);
-    expect(row!.expirationTime).toBeLessThanOrEqual(Date.now() + 15 * 60 * 1000);
+    expect(row!.expirationTime).toBe(FROZEN_NOW + 15 * 60 * 1000);
   });
 
   test("the code verifies the email and signs in, whatever case is typed", async () => {
@@ -387,22 +399,29 @@ describe("authCodeRequest limit (5 code requests per hour per email)", () => {
   });
 });
 
+// Spends `count` authEmail tokens for `email` directly, so a test reaches the
+// limit with one real send per path instead of ten scrypt-hashed sign-ins.
+async function spendAuthEmail(t: Test, email: string, count: number) {
+  await t.run(async (ctx) => {
+    const { ok } = await rateLimiter.limit(ctx, "authEmail", { key: email, count });
+    expect(ok).toBe(true);
+  });
+}
+
 describe("authEmail limit (10 code emails per hour per email)", () => {
   test("the eleventh verification email is RATE_LIMITED", async () => {
     const t = newTestWithComponents();
     await signUp(t, "gil@example.com"); // send 1
-    for (let i = 0; i < 9; i++) {
-      expect((await unverifiedSignIn(t, "gil@example.com")).tokens).toBeNull(); // sends 2-10
-    }
+    await spendAuthEmail(t, "gil@example.com", 8); // sends 2-9
+    expect((await unverifiedSignIn(t, "gil@example.com")).tokens).toBeNull(); // send 10
     await expectRateLimited(unverifiedSignIn(t, "GIL@example.com"));
   });
 
   test("a reset past the limit sends nothing but answers like a sent code", async () => {
     const t = newTestWithComponents();
     await signUp(t, "hal@example.com"); // send 1
-    for (let i = 0; i < 9; i++) {
-      await unverifiedSignIn(t, "hal@example.com"); // sends 2-10
-    }
+    await spendAuthEmail(t, "hal@example.com", 8); // sends 2-9
+    await unverifiedSignIn(t, "hal@example.com"); // send 10
     const message = "Password reset code not sent: authEmail rate limit";
     expect(await countWarnings(message, async () => {})).toBe(0);
     const refused = await countWarnings(message, async () => {
@@ -507,6 +526,33 @@ describe("Google profile", () => {
     const t = newTestWithComponents();
     const passwordUserId = await verifiedPasswordUser(t);
     expect(await googleSignIn(t, base, "sig-2")).toBe(passwordUserId);
+  });
+});
+
+describe("session lifetimes (Step 10a, §9.1)", () => {
+  test("a new session lasts 7 days at most and its refresh token 12 hours unused", async () => {
+    const t = newTestWithComponents();
+    await signUp(t, "kim@example.com");
+    const { account } = await setKnownCode(t, "kim@example.com", "13572468");
+    await password(t, { flow: "email-verification", email: "kim@example.com", code: "13572468" });
+    const { session, refreshToken } = await t.run(async (ctx) => {
+      const session = await ctx.db
+        .query("authSessions")
+        .withIndex("userId", (q) => q.eq("userId", account.userId))
+        .unique();
+      const refreshToken = await ctx.db
+        .query("authRefreshTokens")
+        .withIndex("sessionId", (q) => q.eq("sessionId", session!._id))
+        .first();
+      return { session, refreshToken };
+    });
+    // convex-test nudges the faked clock by a millisecond per write, so
+    // allow a second.
+    const lifetime = (expirationTime: number) => expirationTime - FROZEN_NOW;
+    expect(lifetime(session!.expirationTime)).toBeGreaterThanOrEqual(7 * 24 * 60 * 60 * 1000);
+    expect(lifetime(session!.expirationTime)).toBeLessThan(7 * 24 * 60 * 60 * 1000 + 1000);
+    expect(lifetime(refreshToken!.expirationTime)).toBeGreaterThanOrEqual(12 * 60 * 60 * 1000);
+    expect(lifetime(refreshToken!.expirationTime)).toBeLessThan(12 * 60 * 60 * 1000 + 1000);
   });
 });
 

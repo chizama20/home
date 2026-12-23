@@ -88,3 +88,18 @@ test("current returns exactly the caller's own profile and userId", async () => 
   });
   expect((await bob.client.query(api.users.current, {}))?.userId).toBe(bob.userId);
 });
+
+test("sessionStartedAt is the current session's start; null signed out or once the session is gone", async () => {
+  const t = newTest();
+  const ann = await signIn(t, "Ann");
+  const sessions = await t.run(async (ctx) => ctx.db.query("authSessions").take(10));
+  expect(sessions).toHaveLength(1);
+  expect(await ann.client.query(api.users.sessionStartedAt, {})).toBe(sessions[0]._creationTime);
+  // A second session (another device) doesn't change the first one's answer.
+  const bea = await signIn(t, "Bea");
+  expect(await ann.client.query(api.users.sessionStartedAt, {})).toBe(sessions[0]._creationTime);
+  expect(await bea.client.query(api.users.sessionStartedAt, {})).not.toBe(sessions[0]._creationTime);
+  expect(await t.query(api.users.sessionStartedAt, {})).toBeNull();
+  await t.run(async (ctx) => ctx.db.delete("authSessions", sessions[0]._id));
+  expect(await ann.client.query(api.users.sessionStartedAt, {})).toBeNull();
+});

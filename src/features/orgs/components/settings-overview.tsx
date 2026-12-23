@@ -10,6 +10,7 @@ import { WeekStartSetting } from "./week-start-setting";
 
 const ADMIN_PAGES: readonly { page: SubPage; description: string }[] = [
   { page: "homes", description: "Names, time zones and addresses" },
+  { page: "payroll", description: "Pay period for timesheets" },
 ];
 
 // The Settings landing page: admins pick an area and set org-wide options
@@ -39,7 +40,7 @@ export const SettingsOverview = () => {
               >
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium">{SUB_PAGES[page].label}</span>
-                  <span className="block truncate text-xs text-muted-foreground">
+                  <span title={description} className="block truncate text-xs text-muted-foreground">
                     {description}
                   </span>
                 </span>

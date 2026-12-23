@@ -12,6 +12,7 @@ import { rateLimitedError } from "./errors";
 import {
   noticeLink,
   noticeText,
+  punchNoticeText,
   schedulePostedSentence,
   timeOffNoticeText,
   type NoticeHome,
@@ -487,5 +488,35 @@ export async function sendTimeOffEmail(ctx: MutationCtx, email: TimeOffEmail): P
   return await deliverNoticeEmail(ctx, email, {
     subject: title,
     text: [body, "", prompt, link, "", "Home"].join("\n"),
+  });
+}
+
+export type PunchEmail = {
+  kind: "missedClockOut";
+  orgId: Id<"orgs">;
+  orgSlug: string;
+  memberId: Id<"members">;
+  // Normalized, verified.
+  to: string;
+  home: NoticeHome;
+  notificationId: Id<"notifications">;
+  clockInAt: number;
+};
+
+// "You're still clocked in at Maple House" (Step 8a): the in-app line, then
+// the Dash link where the clock card asks "When did you leave?". Never a
+// note. Same sending rules as sendScheduleEmail. Returns whether it was
+// enqueued.
+export async function sendPunchEmail(ctx: MutationCtx, email: PunchEmail): Promise<boolean> {
+  const base = siteUrl();
+  if (base === null) {
+    console.error("Clock-out email not sent: SITE_URL is not set");
+    return false;
+  }
+  const { body } = punchNoticeText({ kind: email.kind, clockInAt: email.clockInAt }, email.home);
+  const link = `${base}${noticeLink({ kind: email.kind }, email.orgSlug)}`;
+  return await deliverNoticeEmail(ctx, email, {
+    subject: `You're still clocked in at ${email.home.name}`,
+    text: [body, "", "Open Home to clock out or say when you left:", link, "", "Home"].join("\n"),
   });
 }

@@ -11,6 +11,7 @@ import { writeAudit } from "./lib/audit";
 import { normalizeEmail } from "./lib/emailAddress";
 import { appError } from "./lib/errors";
 import { revokeInvite } from "./lib/invites";
+import { flagMissedClockOut, openPunchOf } from "./lib/punches";
 import { openUpcomingShiftsOf } from "./lib/shifts";
 import { cancelPendingRequestsOf } from "./lib/shiftRequests";
 import { cancelPendingTimeOffOf } from "./lib/timeOff";
@@ -176,6 +177,11 @@ export const setRole = adminMutation({
 // haven't started become open shifts, each audited (PLAN.md §11, Dec 21),
 // their pending shift requests are cancelled (Step 6c), and so is their
 // pending time off (Step 7b).
+// Time clock (Step 8a): a shift they already clocked in to stays theirs
+// (skipped, never opened; the batches page past it by startsAt), and an
+// open punch is flagged for an admin's check (missedClockOutAt now,
+// reviewNeeded; audited with them as actor, via members.deactivate, no
+// notices). punches.openOf tells the confirm dialog about it beforehand.
 // Never refused for schedule size: the first OPEN_SHIFTS_BATCH are opened
 // here and `openedShifts` says how many; `more: true` means the rest are
 // being opened in scheduled batches right after (openShiftsOfDeactivated),
@@ -206,29 +212,44 @@ export const deactivate = adminMutation({
     // Step 7b: their pending time off is cancelled (no notices); approved
     // time off stays as history.
     await cancelPendingTimeOffOf(ctx, target._id);
-    const { opened, more } = await openUpcomingShiftsOf(ctx, target._id, since);
+    const { opened, more, nextAfter } = await openUpcomingShiftsOf(ctx, target._id, since);
     if (more) {
       await ctx.scheduler.runAfter(0, internal.members.openShiftsOfDeactivated, {
         orgId: ctx.orgId,
         memberId: target._id,
         actorId: ctx.member._id,
         since,
+        after: nextAfter,
       });
+    }
+    // Step 8a: clocked in? Access ends anyway; the punch stays open and is
+    // flagged for an admin to set the clock-out (no notices: the admin is
+    // acting, the person has no access). Audited with the member as actor.
+    const open = await openPunchOf(ctx, target._id);
+    if (open !== null) {
+      await flagMissedClockOut(
+        { ...ctx, member: { _id: target._id } },
+        open,
+        since,
+        "members.deactivate",
+      );
     }
     return { openedShifts: opened, more };
   },
 });
 
 // Continues members.deactivate: opens the next batch of the member's shifts
-// starting after `since` (the deactivation), audited as `actorId` (the admin
-// who deactivated), and schedules itself again while more remain. Stops if
-// the member was reactivated meanwhile: their remaining shifts stay theirs.
+// starting after `after` (the cursor; `since`, the deactivation, when a job
+// queued before Step 8a has none), audited as `actorId` (the admin who
+// deactivated), and schedules itself again while more remain. Stops if the
+// member was reactivated meanwhile: their remaining shifts stay theirs.
 export const openShiftsOfDeactivated = internalMutation({
   args: {
     orgId: v.id("orgs"),
     memberId: v.id("members"),
     actorId: v.id("members"),
     since: v.number(),
+    after: v.optional(v.number()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -237,9 +258,12 @@ export const openShiftsOfDeactivated = internalMutation({
       return null;
     }
     const auditCtx = { ...ctx, orgId: args.orgId, member: { _id: args.actorId } };
-    const { more } = await openUpcomingShiftsOf(auditCtx, member._id, args.since);
+    const { more, nextAfter } = await openUpcomingShiftsOf(auditCtx, member._id, args.since, args.after);
     if (more) {
-      await ctx.scheduler.runAfter(0, internal.members.openShiftsOfDeactivated, args);
+      await ctx.scheduler.runAfter(0, internal.members.openShiftsOfDeactivated, {
+        ...args,
+        after: nextAfter,
+      });
     }
     return null;
   },

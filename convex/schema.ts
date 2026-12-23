@@ -3,12 +3,17 @@ import { authTables } from "@convex-dev/auth/server"
 import { v } from "convex/values";
 import {
     availabilityVersionValidator,
+    clockOutSourceValidator,
     inviteStatusValidator,
     memberRoleValidator,
     memberStatusValidator,
     orgReviewStateValidator,
     orgStatusValidator,
     platformAuditActionValidator,
+    correctionStatusValidator,
+    fixTimesValidator,
+    punchEditValidator,
+    punchStatusValidator,
     shiftRequestClosedBecauseValidator,
     shiftRequestKindValidator,
     shiftRequestOutcomeValidator,
@@ -18,6 +23,30 @@ import {
     timeOffOutcomeValidator,
     timeOffStatusValidator,
 } from "./lib/validators";
+import {
+    accessKindValidator,
+    admissionKindValidator,
+    allergyStatusValidator,
+    contactRoleValidator,
+    dischargeKindValidator,
+    dischargeReasonValidator,
+    dnrStatusValidator,
+    documentContentTypeValidator,
+    documentTypeValidator,
+    insuranceTypeValidator,
+    residentDetailsValidator,
+    residentStatusValidator,
+    serviceTypeValidator,
+    voidReasonValidator,
+} from "./lib/residentValidators";
+import {
+    exportFormatValidator,
+    exportLayoutValidator,
+    periodRuleValidator,
+    snapshotValidator,
+    timesheetStatusValidator,
+    workweekRuleValidator,
+} from "./lib/timesheetValidators";
 
 const schema = defineSchema({
     ...authTables,
@@ -49,8 +78,10 @@ const schema = defineSchema({
         reviewedBy: v.optional(v.id("platformAdmins")),
         reviewedAt: v.optional(v.number()),
         reviewNote: v.optional(v.string()),
-        // The day the schedule week begins, 0 (Sunday) to 6 (Saturday).
-        // Missing means Sunday (Step 6a; Step 9 pay periods reuse it).
+        // The day the schedule grid's week begins, 0 (Sunday) to 6
+        // (Saturday). Missing means Sunday (Step 6a). Overtime reads
+        // payrollSettings.workweeks instead (Step 9), whose last version's
+        // startDay equals it.
         weekStartDay: v.optional(v.number()),
     })
         .index("by_slug", ["slug"])
@@ -142,8 +173,12 @@ const schema = defineSchema({
     //   (latestShiftEnd, lib/shiftRules.ts);
     // - homeId and memberId belong to orgId;
     // - one member's shifts never overlap, across all homes (drafts too);
-    // - archived homes and deactivated members have no shifts that haven't
-    //   started (homes.archive is refused; members.deactivate opens them).
+    // - archived homes have no shifts that haven't ended (homes.archive is
+    //   refused); a deactivated member keeps no shift that hasn't started
+    //   except ones they clocked in to (hasPunches), which
+    //   members.deactivate skips; a shift with hasPunches is never deleted,
+    //   reassigned, opened or moved to another home, and its times always
+    //   overlap one of its punches (Step 8a).
     shifts: defineTable({
         orgId: v.id("orgs"),
         homeId: v.id("homes"),
@@ -162,6 +197,11 @@ const schema = defineSchema({
         // draft holding placeholder times: the start moved forward past the
         // gap, the source's duration kept. Any update clears it.
         needsNewTime: v.optional(v.boolean()),
+        // Step 8a: set when a non-voided punch is tied to this shift
+        // (convex/punches.ts clockIn). Never cleared in 8a (only a void or
+        // unlink can, Step 8b). Not part of shiftSnapshot; doesn't bump
+        // updatedAt. Every schedule guard reads it from the shift in hand.
+        hasPunches: v.optional(v.literal(true)),
         createdBy: v.id("members"),
         updatedAt: v.number(),
     })
@@ -324,6 +364,81 @@ const schema = defineSchema({
                 cancelledClaimCount: v.optional(v.number()),
                 readAt: v.optional(v.number()),
             }),
+            // To the person (Step 8a, emailed): their punch is still open
+            // past its due. Keeps the punch's clock-in instant so an old
+            // notice keeps saying what it said.
+            v.object({
+                orgId: v.id("orgs"),
+                memberId: v.id("members"),
+                homeId: v.id("homes"),
+                kind: v.literal("missedClockOut"),
+                punchId: v.id("punches"),
+                clockInAt: v.number(),
+                readAt: v.optional(v.number()),
+            }),
+            // To admins other than the person (Step 8a, in-app only): who
+            // is still clocked in. `subjectId` is that member (name read at
+            // read time); `shiftEndsAt` the tied shift's end when flagged.
+            v.object({
+                orgId: v.id("orgs"),
+                memberId: v.id("members"),
+                homeId: v.id("homes"),
+                kind: v.literal("missedClockOutAlert"),
+                punchId: v.id("punches"),
+                subjectId: v.id("members"),
+                clockInAt: v.number(),
+                shiftEndsAt: v.optional(v.number()),
+                readAt: v.optional(v.number()),
+            }),
+            // To the person (Step 8b, in-app only): an admin changed,
+            // added, removed or checked their hours. The punch's instants
+            // after the change (for voided: as it was). Never the note.
+            v.object({
+                orgId: v.id("orgs"),
+                memberId: v.id("members"),
+                homeId: v.id("homes"),
+                kind: v.literal("punchEdited"),
+                punchId: v.id("punches"),
+                action: v.union(
+                    v.literal("edited"),
+                    v.literal("added"),
+                    v.literal("voided"),
+                    v.literal("checked"),
+                ),
+                clockInAt: v.number(),
+                clockOutAt: v.optional(v.number()),
+                readAt: v.optional(v.number()),
+            }),
+            // To admins other than the person (Step 8b, in-app only): a fix
+            // request. `subjectId` is the requester. Never the reason.
+            v.object({
+                orgId: v.id("orgs"),
+                memberId: v.id("members"),
+                homeId: v.id("homes"),
+                kind: v.literal("correctionRequested"),
+                correctionId: v.id("punchCorrections"),
+                subjectId: v.id("members"),
+                clockInAt: v.number(),
+                readAt: v.optional(v.number()),
+            }),
+            // To the requester (Step 8b, in-app only): how their fix
+            // ended, with the punch's times after it (approved/changed).
+            v.object({
+                orgId: v.id("orgs"),
+                memberId: v.id("members"),
+                homeId: v.id("homes"),
+                kind: v.literal("correctionDecided"),
+                correctionId: v.id("punchCorrections"),
+                outcome: v.union(
+                    v.literal("approved"),
+                    v.literal("changed"),
+                    v.literal("denied"),
+                    v.literal("closed"),
+                ),
+                clockInAt: v.number(),
+                clockOutAt: v.optional(v.number()),
+                readAt: v.optional(v.number()),
+            }),
         ),
     )
         .index("by_orgId", ["orgId"])
@@ -331,6 +446,179 @@ const schema = defineSchema({
         .index("by_memberId", ["memberId"])
         // eq("readAt", undefined) selects unread (badge, markAllRead).
         .index("by_memberId_and_readAt", ["memberId", "readAt"]),
+
+    // Punches (Step 8a, docs/step-8-phase0-domain-model.md §3.1): one
+    // stretch of work at one home. Written only via convex/punches.ts,
+    // lib/punches.ts and members.deactivate (the flag). Never deleted
+    // (kept ≥ 3 years: FLSA 29 CFR 516, MCL 408.479, R 408.702); 8b voids
+    // instead. Invariants, enforced in those writes:
+    // - status "open" ⇔ clockOutAt unset; at most one open punch per member
+    //   (clockIn reads by_memberId_and_status);
+    // - a member's non-voided punches never overlap (an open one reaches
+    //   to infinity);
+    // - clockInAt ≤ now; when closed clockInAt < clockOutAt ≤ now, at most
+    //   MAX_PUNCH_MS (lib/punchRules.ts) long;
+    // - shiftId, when set, names a published shift of the same org, member
+    //   and home, overlapping the punch (with the early window) at link
+    //   time, and that shift has hasPunches;
+    // - no code path sets clockOutAt without a person: the member (Clock
+    //   out, a reported time) or an admin with a note;
+    // - reviewNeeded is set by the missed clock-out flag, deactivation and a
+    //   reported time, and cleared only by an admin action with a note;
+    //   missedClockOutAt is never cleared.
+    // edits[] (≤ MAX_PUNCH_EDITS) and its notes are admins only.
+    punches: defineTable({
+        orgId: v.id("orgs"),
+        memberId: v.id("members"),
+        homeId: v.id("homes"),
+        // Unset = Unscheduled.
+        shiftId: v.optional(v.id("shifts")),
+        status: punchStatusValidator,
+        clockInAt: v.number(),
+        clockOutAt: v.optional(v.number()),
+        // How it was created: the person clocked in, or (8b) an admin.
+        source: v.union(v.literal("clock"), v.literal("admin")),
+        clockOutSource: v.optional(clockOutSourceValidator),
+        missedClockOutAt: v.optional(v.number()),
+        reviewNeeded: v.optional(v.literal(true)),
+        edits: v.array(punchEditValidator),
+        // Set by void (8b), which also unlinks the shift (edits keep it).
+        voidedAt: v.optional(v.number()),
+        voidedBy: v.optional(v.id("members")),
+    })
+        // The member's one open punch: eq(memberId).eq("open").first().
+        .index("by_memberId_and_status", ["memberId", "status"])
+        // Overlap checks and "My hours".
+        .index("by_memberId_and_clockInAt", ["memberId", "clockInAt"])
+        // Who's on now at a home; archive refusal.
+        .index("by_homeId_and_status", ["homeId", "status"])
+        // The org's open punches (past due, not yet flagged), and Step 9's
+        // period page: eq("closed") over the window, eq("open") before its
+        // end (S2). Also serves by_orgId lookups.
+        .index("by_orgId_and_status_and_clockInAt", ["orgId", "status", "clockInAt"])
+        // "Clock-outs to check", oldest clock-in first.
+        .index("by_orgId_and_reviewNeeded_and_clockInAt", ["orgId", "reviewNeeded", "clockInAt"])
+        // Step 9's pay period.
+        .index("by_orgId_and_clockInAt", ["orgId", "clockInAt"])
+        // The admin punch list: one home, one week.
+        .index("by_homeId_and_clockInAt", ["homeId", "clockInAt"])
+        // A shift's punches: Late, and the time-edit overlap rule.
+        .index("by_shiftId_and_status", ["shiftId", "status"]),
+
+    // Staff fix requests on a closed punch (Step 8b, docs/step-8-phase0-
+    // domain-model.md §3.3). Written only via convex/punchCorrections.ts
+    // and lib/punchEdits.ts (closed when an admin edits or voids the
+    // punch). Never deleted, never expire. Invariants: at most one pending
+    // per punch (by_punchId_and_status), at most MAX_PENDING_FIXES_PER_
+    // MEMBER pending per member; never on a punch waiting for review.
+    // `reason` is admins only: never audited, notified or emailed, and not
+    // returned to staff.
+    punchCorrections: defineTable({
+        orgId: v.id("orgs"),
+        // Whose punch it is; always the requester.
+        memberId: v.id("members"),
+        punchId: v.id("punches"),
+        // The punch's home when asked (display).
+        homeId: v.id("homes"),
+        kind: v.literal("fix"),
+        status: correctionStatusValidator,
+        punchBefore: fixTimesValidator,
+        requested: fixTimesValidator,
+        // Set on approval when the admin's times differ ("changed").
+        applied: v.optional(fixTimesValidator),
+        reason: v.optional(v.string()),
+        decidedBy: v.optional(v.id("members")),
+        decidedAt: v.optional(v.number()),
+        closedBecause: v.optional(v.union(v.literal("punchEdited"), v.literal("punchVoided"))),
+    })
+        // "Hours fixes", oldest first. Also serves by_orgId lookups.
+        .index("by_orgId_and_status", ["orgId", "status"])
+        // At most one pending fix per punch.
+        .index("by_punchId_and_status", ["punchId", "status"])
+        // The per-member cap.
+        .index("by_memberId_and_status", ["memberId", "status"])
+        // "Your requests", newest first.
+        .index("by_memberId", ["memberId"]),
+
+    // An org's pay rules (Step 9, docs/step-9-phase0-domain-model.md §3.1).
+    // Written only via convex/payroll.ts, orgs.setWeekStartDay and
+    // timesheets.approve (which materialises the defaults it used). At most
+    // one per org (writers read by_orgId .unique(), then insert or patch).
+    // No document = the defaults: twice a month, the org's weekStartDay,
+    // the oldest active home's zone. periods / workweeks: 1–24 versions,
+    // sorted by effectiveFrom, the first at EPOCH_DATE; versions change
+    // only after the latest approved periodEndAt. Never deleted.
+    payrollSettings: defineTable({
+        orgId: v.id("orgs"),
+        // The payroll zone: days, workweeks and pay periods begin in it.
+        timezone: v.string(),
+        periods: v.array(periodRuleValidator),
+        workweeks: v.array(workweekRuleValidator),
+        updatedBy: v.id("members"),
+        updatedAt: v.number(),
+    }).index("by_orgId", ["orgId"]),
+
+    // One approval of one member's pay period (Step 9 §3.2). Written only
+    // via convex/timesheets.ts. Invariants: at most one "approved" row per
+    // (member, periodStart); version 1, 2, … ≤ MAX_TIMESHEET_VERSIONS;
+    // snapshot written once at insert, never patched (only status and the
+    // reopen fields change). [windowStartAt, periodEndAt) is what the lock
+    // compares (lib/timesheetLock.ts). reopenNote is admins only: never
+    // audited, notified, emailed or returned to staff. Never deleted (kept
+    // ≥ 3 years: MCL 408.479(3), R 408.702(4), 29 CFR 516.5).
+    timesheets: defineTable({
+        orgId: v.id("orgs"),
+        memberId: v.id("members"),
+        // Local dates in the snapshot's zone; periodEnd inclusive.
+        periodStart: v.string(),
+        periodEnd: v.string(),
+        version: v.number(),
+        status: timesheetStatusValidator,
+        windowStartAt: v.number(),
+        periodEndAt: v.number(),
+        snapshot: snapshotValidator,
+        approvedBy: v.id("members"),
+        approvedAt: v.number(),
+        reopenedBy: v.optional(v.id("members")),
+        reopenedAt: v.optional(v.number()),
+        reopenNote: v.optional(v.string()),
+    })
+        // The period page's approvals; "has this org approved anything?";
+        // the latest approval (S11). Also serves by_orgId lookups.
+        .index("by_orgId_and_periodStart_and_status", ["orgId", "periodStart", "status"])
+        // The lock: eq(member).eq("approved").gt("periodEndAt", from).
+        .index("by_memberId_and_status_and_periodEndAt", ["memberId", "status", "periodEndAt"])
+        // "Already approved?" and a member's versions for one period.
+        .index("by_memberId_and_periodStart_and_status", ["memberId", "periodStart", "status"]),
+
+    // "Didn't work" on a published, assigned, ended shift nobody clocked in
+    // to (Step 9 §3.3). Written only via convex/timesheets.ts. At most one
+    // per shift. Counts only while the shift is unpunched and its startsAt
+    // and memberId still equal shiftStartsAt / memberId. Deleted only by
+    // undoDidntWork (audited) while the hours are unlocked. Never a note.
+    noClockInReviews: defineTable({
+        orgId: v.id("orgs"),
+        memberId: v.id("members"),
+        shiftId: v.id("shifts"),
+        shiftStartsAt: v.number(),
+        decidedBy: v.id("members"),
+    })
+        .index("by_orgId_and_shiftStartsAt", ["orgId", "shiftStartsAt"])
+        .index("by_shiftId", ["shiftId"]),
+
+    // Who downloaded which payroll file (Step 9 §3.4); _creationTime is
+    // when. Written only via timesheets.exportCsv. Append-only, never
+    // deleted.
+    timesheetExports: defineTable({
+        orgId: v.id("orgs"),
+        periodStart: v.string(),
+        periodEnd: v.string(),
+        format: exportFormatValidator,
+        layout: exportLayoutValidator,
+        draft: v.boolean(),
+        memberCount: v.number(),
+        exportedBy: v.id("members"),
+    }).index("by_orgId_and_periodStart", ["orgId", "periodStart"]),
 
     // A member's weekly Availability (Step 7a, docs/step-7-phase0-domain-
     // model.md §3.1). Written only via convex/availability.ts. Invariants,
@@ -426,6 +714,168 @@ const schema = defineSchema({
         before: orgReviewStateValidator,
         after: orgReviewStateValidator,
     }).index("by_orgId", ["orgId"]),
+
+    // A person living in one of the org's homes (Step 10a,
+    // docs/step-10-phase0-domain-model.md §3.1). PHI: fake data only until
+    // the Convex BAA is signed (PLAN.md §6). Written only via
+    // convex/residents.ts. Never deleted; entered_in_error is terminal.
+    // Admin-only fields (mhwinId, serviceType, insuranceTypes, details)
+    // never reach staff (lib/residentRules.ts projections). No SSN,
+    // insurance numbers, photos, medications or free-text notes, on purpose.
+    residents: defineTable({
+        orgId: v.id("orgs"),
+        // The current home; for a moved-out resident, the last one.
+        homeId: v.id("homes"),
+        status: residentStatusValidator,
+        firstName: v.string(),
+        lastName: v.string(),
+        preferredName: v.optional(v.string()),
+        // Calendar date "YYYY-MM-DD".
+        dob: v.string(),
+        room: v.optional(v.string()),
+        dnrStatus: dnrStatusValidator,
+        allergyStatus: allergyStatusValidator,
+        // Set only with allergyStatus "has_allergies".
+        allergies: v.optional(v.string()),
+        diet: v.optional(v.string()),
+        mobility: v.optional(v.string()),
+        mhwinId: v.optional(v.string()),
+        serviceType: v.optional(serviceTypeValidator),
+        insuranceTypes: v.optional(v.array(insuranceTypeValidator)),
+        details: v.optional(residentDetailsValidator),
+        createdBy: v.id("members"),
+        updatedAt: v.number(),
+    })
+        // One home's list by last name; homes.archive's "any current
+        // resident?" (.first()).
+        .index("by_homeId_and_status_and_lastName", ["homeId", "status", "lastName"])
+        // The org cap. Also serves by_orgId lookups.
+        .index("by_orgId_and_status", ["orgId", "status"])
+        // The duplicate check on create.
+        .index("by_orgId_and_dob", ["orgId", "dob"]),
+
+    // One stay of a resident at a home: the per-home Register (§3.2).
+    // Invariants (convex/residents.ts): stays never overlap; exactly one
+    // open stay (no dischargedOn) while the resident is current, none
+    // otherwise; the open stay's homeId equals residents.homeId.
+    residentStays: defineTable({
+        orgId: v.id("orgs"),
+        residentId: v.id("residents"),
+        homeId: v.id("homes"),
+        admittedOn: v.string(),
+        admission: admissionKindValidator,
+        emergency: v.optional(v.literal(true)),
+        dischargedOn: v.optional(v.string()),
+        discharge: v.optional(dischargeKindValidator),
+        // transfer_out only: the home they moved to (the register's "→").
+        toHomeId: v.optional(v.id("homes")),
+        // "Where to, if known" (R 400.615). Admin only.
+        dischargeTo: v.optional(v.string()),
+        dischargeReason: v.optional(dischargeReasonValidator),
+        createdBy: v.id("members"),
+        closedBy: v.optional(v.id("members")),
+    })
+        // A resident's history; the open stay is the last.
+        .index("by_residentId_and_admittedOn", ["residentId", "admittedOn"])
+        // A home's register, newest admission first.
+        .index("by_homeId_and_admittedOn", ["homeId", "admittedOn"])
+        .index("by_orgId", ["orgId"]),
+
+    // Who to call for a resident (§3.3). Soft-removed (removedAt): audit
+    // rows can't hold the values, so a hard delete would lose them.
+    // email and address are admin only.
+    residentContacts: defineTable({
+        orgId: v.id("orgs"),
+        residentId: v.id("residents"),
+        role: contactRoleValidator,
+        name: v.string(),
+        organization: v.optional(v.string()),
+        phone: v.optional(v.string()),
+        altPhone: v.optional(v.string()),
+        email: v.optional(v.string()),
+        address: v.optional(v.string()),
+        isEmergency: v.boolean(),
+        sortOrder: v.number(),
+        removedAt: v.optional(v.number()),
+        removedBy: v.optional(v.id("members")),
+    })
+        // eq("removedAt", undefined): the current contacts.
+        .index("by_residentId_and_removedAt", ["residentId", "removedAt"])
+        .index("by_orgId", ["orgId"]),
+
+    // Who viewed resident data (§3.6), and the view grant (§6): resident
+    // queries return data only to a session with a row here. Append-only;
+    // nothing patches or deletes rows (retention purge and operator exit
+    // are Later). _creationTime is "when".
+    residentAccessLog: defineTable({
+        orgId: v.id("orgs"),
+        memberId: v.id("members"),
+        sessionId: v.id("authSessions"),
+        kind: accessKindValidator,
+        // The list's home, or the resident's home at the time.
+        homeId: v.optional(v.id("homes")),
+        // Unset for list rows.
+        residentId: v.optional(v.id("residents")),
+        // The document kinds only (Step 10b).
+        documentId: v.optional(v.id("residentDocuments")),
+    })
+        // The profile grant: eq(session).eq("profile").eq(resident).
+        .index("by_sessionId_and_kind_and_residentId", ["sessionId", "kind", "residentId"])
+        // The list grant: eq(session).eq("list").eq(home).
+        .index("by_sessionId_and_kind_and_homeId", ["sessionId", "kind", "homeId"])
+        // "Recent access" on a profile, newest first.
+        .index("by_residentId", ["residentId"])
+        // The org-wide log, newest first.
+        .index("by_orgId", ["orgId"])
+        // The org-wide log filtered to one person.
+        .index("by_memberId", ["memberId"]),
+
+    // A scanned form for a resident (Step 10b, §3.4). The file is served
+    // only through POST /resident-files (convex/http.ts); storageId never
+    // leaves the server. The original file name isn't stored. Voided, never
+    // deleted.
+    residentDocuments: defineTable({
+        orgId: v.id("orgs"),
+        residentId: v.id("residents"),
+        // The resident's home at upload.
+        homeId: v.id("homes"),
+        type: documentTypeValidator,
+        title: v.optional(v.string()),
+        completedOn: v.string(),
+        storageId: v.id("_storage"),
+        contentType: documentContentTypeValidator,
+        size: v.number(),
+        staffCanView: v.boolean(),
+        // The document this one replaced as a newer version or a wrong file.
+        replacesId: v.optional(v.id("residentDocuments")),
+        uploadedBy: v.id("members"),
+        voidedAt: v.optional(v.number()),
+        voidedBy: v.optional(v.id("members")),
+        voidReason: v.optional(voidReasonValidator),
+    })
+        // The newest active document per type: read-time compliance. Its
+        // residentId prefix also serves the Documents tab (≤ 300).
+        .index("by_residentId_and_type_and_voidedAt_and_completedOn", ["residentId", "type", "voidedAt", "completedOn"])
+        // The staff face sheet: eq(true).eq(undefined), no admin-only rows read.
+        .index("by_residentId_and_staffCanView_and_voidedAt", ["residentId", "staffCanView", "voidedAt"])
+        // Orphan-upload cleanup and the double-submit check.
+        .index("by_storageId", ["storageId"])
+        .index("by_orgId", ["orgId"]),
+
+    // A monthly weight (Step 10b, §3.5, R 400.691(1)(g)). A mistyped weight
+    // is voided, not edited.
+    residentWeights: defineTable({
+        orgId: v.id("orgs"),
+        residentId: v.id("residents"),
+        measuredOn: v.string(),
+        pounds: v.number(),
+        recordedBy: v.id("members"),
+        voidedAt: v.optional(v.number()),
+        voidedBy: v.optional(v.id("members")),
+    })
+        // The latest 24 in details; the last weight for compliance.
+        .index("by_residentId_and_voidedAt_and_measuredOn", ["residentId", "voidedAt", "measuredOn"])
+        .index("by_orgId", ["orgId"]),
 });
 
 export default schema;

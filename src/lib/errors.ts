@@ -4,6 +4,7 @@ import {
   type AppErrorCode,
   type AppErrorData,
   type AppErrorField,
+  type DuplicateResident,
 } from "../../convex/lib/errors";
 
 // Turns any thrown error into text that is safe and useful to show a person.
@@ -58,6 +59,39 @@ const ERROR_FIELDS: Record<AppErrorField, true> = {
   ranges: true,
   startsOn: true,
   startDate: true,
+  clockInAt: true,
+  clockOutAt: true,
+  leftAt: true,
+  shiftId: true,
+  anchorDate: true,
+  lastName: true,
+  preferredName: true,
+  dob: true,
+  room: true,
+  mhwinId: true,
+  allergies: true,
+  diet: true,
+  mobility: true,
+  insuranceTypes: true,
+  genderIdentity: true,
+  formerAddress: true,
+  religiousPreference: true,
+  funeralArrangements: true,
+  admittedOn: true,
+  dischargedOn: true,
+  dischargeTo: true,
+  movedOn: true,
+  contactName: true,
+  organization: true,
+  phone: true,
+  altPhone: true,
+  duplicate: true,
+  file: true,
+  documentType: true,
+  title: true,
+  completedOn: true,
+  measuredOn: true,
+  pounds: true,
 };
 
 function isErrorCode(value: unknown): value is AppErrorCode {
@@ -133,4 +167,16 @@ export function getErrorMessage(
     return err.data;
   }
   return fallback;
+}
+
+// The existing record behind a "duplicate" CONFLICT from residents.create,
+// or null.
+export function getDuplicateResident(err: unknown): DuplicateResident | null {
+  if (getAppError(err)?.field !== "duplicate" || !(err instanceof ConvexError)) return null;
+  const duplicate = (err.data as { duplicate?: unknown }).duplicate;
+  if (typeof duplicate !== "object" || duplicate === null) return null;
+  const { residentId, status, homeName } = duplicate as Record<string, unknown>;
+  if (typeof residentId !== "string" || typeof homeName !== "string") return null;
+  if (status !== "current" && status !== "moved_out") return null;
+  return { residentId, status, homeName };
 }

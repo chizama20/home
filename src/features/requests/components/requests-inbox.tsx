@@ -19,6 +19,8 @@ import { useCurrentOrg } from "@/features/orgs/components/current-org-provider";
 import { subPagePath } from "@/features/orgs/sections";
 import { getErrorCode, getErrorMessage } from "@/lib/errors";
 import { useNow } from "@/lib/use-now";
+import { ClockOutsToCheck } from "@/features/time-clock/components/clock-outs-to-check";
+import { HoursFixes } from "@/features/time-clock/components/hours-fixes";
 import { useInbox, type ShiftRequestRow, type TimeOffRow } from "../api/use-inbox";
 import { useDecideRequest } from "../api/use-request-actions";
 import {
@@ -65,8 +67,27 @@ type Refusals = Partial<Record<string, Refusal>>;
 interface RequestsInboxProps {
   // The Dash card: a titled section showing the first `limit` items, with
   // a link to the full inbox when there are more. Without it, the whole
-  // inbox (the Requests page, whose header already says "Requests").
+  // inbox (the Requests page, whose header already says "Requests"), with
+  // its "Clock-outs to check" group above.
   limit?: number;
+}
+
+// "1 hours fix waiting", "2 hours fixes waiting", "25+ hours fixes waiting".
+const hoursFixesWaiting = (count: number, more: boolean) =>
+  `${count}${more ? "+" : ""} ${count === 1 && !more ? "hours fix" : "hours fixes"} waiting`;
+
+// The inbox with its own subscription (the Requests page).
+export const RequestsInbox = ({ limit }: RequestsInboxProps) => {
+  const now = useNow(CLOCK_TICK_MS);
+  const inbox = useInbox(now);
+  return <RequestsInboxView limit={limit} now={now} inbox={inbox} />;
+};
+
+interface RequestsInboxViewProps extends RequestsInboxProps {
+  // The page's clock and useInbox(now), so Dash can share one
+  // subscription between this and its "Clock-outs to check" card.
+  now: number;
+  inbox: ReturnType<typeof useInbox>;
 }
 
 // The admin Requests inbox: every pending shift request (grouped by
@@ -76,10 +97,9 @@ interface RequestsInboxProps {
 // the others, so the whole group leaves at once. A refusal shows on its
 // row; if the row has gone meanwhile (someone else answered it), above the
 // list with what it was about, until dismissed.
-export const RequestsInbox = ({ limit }: RequestsInboxProps) => {
+export const RequestsInboxView = ({ limit, now, inbox }: RequestsInboxViewProps) => {
   const { slug } = useCurrentOrg();
-  const now = useNow(CLOCK_TICK_MS);
-  const { data, error } = useInbox(now);
+  const { data, error } = inbox;
   const [notice, setNotice] = useState<string | null>(null);
   const [refusals, setRefusals] = useState<Refusals>({});
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -133,6 +153,26 @@ export const RequestsInbox = ({ limit }: RequestsInboxProps) => {
       <FormAlert>{getErrorMessage(error, "Could not load requests. Try again.")}</FormAlert>
     ) : data === undefined ? (
       <InboxSkeleton />
+    ) : items.length === 0 &&
+      !isCard &&
+      (data.clockOutsToCheck.items.length > 0 || data.hoursFixes.items.length > 0) ? (
+      // The clock-outs and hours fixes above are the work; no big empty
+      // state under them.
+      <p className="text-sm text-muted-foreground">No shift or time-off requests</p>
+    ) : items.length === 0 && isCard && data.hoursFixes.items.length > 0 ? (
+      // Only hours fixes wait: say so and link to them, not "No pending".
+      <p className="flex flex-wrap items-center gap-x-1.5 text-sm">
+        <span>{hoursFixesWaiting(data.hoursFixes.items.length, data.hoursFixes.truncated)}</span>
+        <span aria-hidden="true" className="text-muted-foreground">
+          ·
+        </span>
+        <Link
+          href={subPagePath(slug, "requests")}
+          className="inline-flex min-h-11 items-center font-medium text-primary underline-offset-4 hover:underline focus-visible:underline md:min-h-0"
+        >
+          Review
+        </Link>
+      </p>
     ) : items.length === 0 ? (
       <Empty className="border border-border bg-card p-6">
         <EmptyHeader>
@@ -244,6 +284,23 @@ export const RequestsInbox = ({ limit }: RequestsInboxProps) => {
           {`${refusal.context}: ${refusal.message}`}
         </FormAlert>
       ))}
+      {!isCard && data !== undefined && (
+        // Dash shows the same list in its own card.
+        <ClockOutsToCheck
+          items={data.clockOutsToCheck.items}
+          truncated={data.clockOutsToCheck.truncated}
+          error={null}
+          now={now}
+          fallbackFocus={() => sectionRef.current}
+        />
+      )}
+      {!isCard && data !== undefined && (
+        <HoursFixes
+          items={data.hoursFixes.items}
+          truncated={data.hoursFixes.truncated}
+          fallbackFocus={() => sectionRef.current}
+        />
+      )}
       {body}
     </section>
   );

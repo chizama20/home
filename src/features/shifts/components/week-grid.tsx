@@ -1,6 +1,6 @@
 "use client";
 
-import type { MouseEvent } from "react";
+import { useEffect, useRef, type FocusEvent, type KeyboardEvent, type MouseEvent, type Ref } from "react";
 import { PlusIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -13,6 +13,7 @@ import {
   weekdayShort,
 } from "../lib/shift-format";
 import { Badge } from "@/components/ui/badge";
+import { firstGridPos, isGridKey, moveGridFocus, type GridPos } from "../lib/grid-focus";
 import type { DayMarks, ShiftWarning } from "../lib/schedule-warnings";
 import type { WeekRow, WeekShift } from "../lib/week-layout";
 import { ShiftChip } from "./shift-chip";
@@ -101,10 +102,88 @@ export const cellKeyOf = (rowKey: string, dayIndex: number) => `${rowKey}:${dayI
 export const rowLabel = (row: Pick<WeekRow, "memberId" | "name">) =>
   row.memberId === null ? "Open shift" : personName(row.name);
 
-// Desktop week (md and up): people down the side, the 7 days across, open
-// shifts in the top row, like Homebase's scheduler. Scrolls sideways when
-// narrower than the 7 columns; the name column stays put.
-export const WeekGrid = ({
+// What can take focus in a cell: its chips (buttons, or note popovers) and
+// its add button.
+const FOCUSABLE = "button:not([disabled]), a[href]";
+
+// Each body cell's focusable items, rows × days (the name column has none).
+const gridItems = (table: HTMLTableElement): HTMLElement[][][] =>
+  [...(table.tBodies[0]?.rows ?? [])].map((tr) =>
+    [...tr.cells]
+      .filter((cell) => cell.tagName === "TD")
+      .map((td) => [...td.querySelectorAll<HTMLElement>(FOCUSABLE)]),
+  );
+
+const findPos = (items: HTMLElement[][][], el: EventTarget): GridPos | null => {
+  for (let row = 0; row < items.length; row++) {
+    for (let col = 0; col < items[row].length; col++) {
+      const item = items[row][col].indexOf(el as HTMLElement);
+      if (item >= 0) return { row, col, item };
+    }
+  }
+  return null;
+};
+
+// Week grid (shown when its container is at least 56rem): people down the
+// side, the 7 days across, open shifts in the top row, like Homebase's
+// scheduler. One tab stop: arrows move between chips and add buttons
+// (Home/End along the row, Ctrl+Home/End to the corners), Enter opens.
+// The name column stays put if it ever scrolls sideways.
+export const WeekGrid = (props: WeekGridProps) => {
+  const tableRef = useRef<HTMLTableElement>(null);
+  // The roving tab stop; null until the grid has been focused.
+  const active = useRef<GridPos | null>(null);
+
+  // Exactly one item is tabbable: the active one (or the first), kept in
+  // step with every render (chips come and go as the week changes).
+  const applyTabStop = (items: HTMLElement[][][]) => {
+    const counts = items.map((row) => row.map((cell) => cell.length));
+    const pos = active.current;
+    const cell = pos === null ? undefined : items[pos.row]?.[pos.col];
+    const first = firstGridPos(counts);
+    const target =
+      cell !== undefined && cell.length > 0
+        ? cell[Math.min(pos!.item, cell.length - 1)]
+        : first === null
+          ? undefined
+          : items[first.row][first.col][first.item];
+    for (const el of items.flat(2)) el.tabIndex = el === target ? 0 : -1;
+  };
+
+  useEffect(() => {
+    if (tableRef.current !== null) applyTabStop(gridItems(tableRef.current));
+  });
+
+  const onFocus = (e: FocusEvent<HTMLTableElement>) => {
+    const items = gridItems(e.currentTarget);
+    const pos = findPos(items, e.target);
+    if (pos === null) return;
+    active.current = pos;
+    applyTabStop(items);
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLTableElement>) => {
+    if (!isGridKey(e.key)) return;
+    const items = gridItems(e.currentTarget);
+    const pos = findPos(items, e.target);
+    if (pos === null) return;
+    e.preventDefault();
+    const next = moveGridFocus(
+      items.map((row) => row.map((cell) => cell.length)),
+      pos,
+      e.key,
+      e.ctrlKey || e.metaKey,
+    );
+    if (next === null) return;
+    active.current = next;
+    applyTabStop(items);
+    items[next.row][next.col][next.item].focus();
+  };
+
+  return <WeekGridTable {...props} tableRef={tableRef} onFocus={onFocus} onKeyDown={onKeyDown} />;
+};
+
+const WeekGridTable = ({
   caption,
   days,
   today,
@@ -116,9 +195,23 @@ export const WeekGrid = ({
   editable,
   onAdd,
   onEdit,
-}: WeekGridProps) => (
+  tableRef,
+  onFocus,
+  onKeyDown,
+}: WeekGridProps & {
+  tableRef: Ref<HTMLTableElement>;
+  onFocus: (e: FocusEvent<HTMLTableElement>) => void;
+  onKeyDown: (e: KeyboardEvent<HTMLTableElement>) => void;
+}) => (
   <div className="overflow-x-auto rounded-lg border border-border bg-card">
-    <table className="w-full min-w-4xl table-fixed border-collapse text-sm">
+    <table
+      ref={tableRef}
+      // A grid: one tab stop, arrows inside (see WeekGrid).
+      role="grid"
+      onFocus={onFocus}
+      onKeyDown={onKeyDown}
+      className="w-full min-w-4xl table-fixed border-collapse text-sm"
+    >
       <caption className="sr-only">{caption}</caption>
       <colgroup>
         <col className="w-44" />
@@ -166,7 +259,10 @@ export const WeekGrid = ({
               scope="row"
               className="sticky left-0 z-10 border-r border-border bg-card px-3 py-2 text-left align-top font-normal"
             >
-              <span className="block truncate text-sm font-medium">
+              <span
+                className="block truncate text-sm font-medium"
+                title={row.memberId === null ? undefined : personName(row.name)}
+              >
                 {row.memberId === null ? "Open shifts" : personName(row.name)}
                 {row.memberId === selfMemberId && <YouMark />}
               </span>
@@ -210,7 +306,8 @@ export const WeekGrid = ({
                         className={cn(
                           "flex w-full items-center justify-center rounded-md text-muted-foreground outline-none transition-[opacity,background-color]",
                           "opacity-0 group-hover:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:opacity-100",
-                          cell.length === 0 ? "min-h-11 flex-1" : "h-6",
+                          // 44px on touch (the grid shows on landscape tablets).
+                          cell.length === 0 ? "min-h-11 flex-1" : "h-6 pointer-coarse:h-11",
                         )}
                       >
                         <PlusIcon aria-hidden="true" className="size-4" />

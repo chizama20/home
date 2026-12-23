@@ -9,12 +9,13 @@
 
 | | |
 |---|---|
-| **Current step** | **Step 7 ✅** (7a + 7b click-through passed, Dec 22) · Step 8: plan reviewed, spec fixes in progress |
-| **Next action** | Planner applies the Step 8 pre-build review (M1–M4 + should-changes) → backend-demon builds 8a (clock in/out, Who's on now, missed clock-out flag + review, guards) → review → screens |
+| **Current step** | **Step 8 ✅** · **9a** screens → UI review · **10a** UI review fixes · **10b** screens · **11 + 12** research done, Baba's 14 + 14 questions open |
+| **Next action** | 10a fixes land → 10a click-through · 9a UI review → fixes → 9a click-through · Baba answers Step 11/12 questions → domain models |
 | **Branch** | `develop` |
-| **Last commit** | Step 6c UI + Step 7 (7a availability, 7b time off + one Requests inbox) |
-| **Blocked on** | nothing |
-| **Last updated** | Dec 22, 2026 |
+| **Last commit** | `4948321` Step 6c UI + Step 7 (Step 8–10 work is uncommitted on disk) |
+| **Blocked on** | nothing · Baba to-dos (not blocking): domain name, Sunday go-live date, payroll provider + sample import file, licensing-consultant question on home moves / pre-admission forms |
+| **Pace** | Max speed (parallel agents) through Steps 11 and 12 too (Baba, Dec 23: "let's attack 11 and 12 as well"); same quality bar |
+| **Last updated** | Dec 23, 2026 |
 
 ---
 
@@ -33,11 +34,12 @@
 | 6c | Shifts — open shifts and requests | ✅ Done — click-through passed (Baba, Dec 22) |
 | 7a | Availability and its warnings | ✅ Done — click-through passed (Baba, Dec 22) |
 | 7b | Time off and the Requests inbox | ✅ Done — click-through passed (Baba, Dec 22) |
-| 8 | Time clock | 🔨 Phase 0 done (research, 13 decisions, domain model, pre-build review); 8a next |
-| 9 | Timesheets | ⬜ |
-| 10 | Residents and launch readiness | ⬜ |
-| 11 | Daily logs | ⬜ |
-| 12 | Incident reports | ⬜ |
+| 8 | Time clock | ✅ Done — 8a + 8b reviewed and fixed, click-through passed (Baba, Dec 23); committed with 9/10 work in progress |
+| 9 | Timesheets | 🔨 Phase 0 ✅ · pure libs (pay periods, overtime math, CSV) ✅ · UI groundwork ✅ · 9a backend ✅ reviewed and fixed (46 tests) · 9a screens wired → UI review → click-through |
+| 10 | Residents and launch readiness | 🔨 Phase 0 ✅ · 10a backend ✅ reviewed and fixed · 10a UI wired + reviewed (privacy design passed; 12 h sign-out loop + idle-gate bypass + focus/announce fixes in progress) · 10b backend ✅ reviewed and fixed (documents + authenticated file route, weights, due dates, checklist, orphan cleanup) · 10b screens next · 10c later |
+| — | Responsive pass (every screen 320→1920+, 200% zoom) | ✅ code fixes on all built screens (Dec 23); to be confirmed by eye in each click-through |
+| 11 | Daily logs | 🔨 Phase 0 research ✅ (`docs/step-11-phase0-research.md`: H2016/T1020 per-day codes, no EVV, versioned edits, 7-year retention) · waiting on Baba's 14 questions |
+| 12 | Incident reports | 🔨 Phase 0 research ✅ (`docs/step-12-phase0-research.md`: BCHS-4607, DWIHN ORR 24 h fax, one report per resident, call-now prompt) · waiting on Baba's 14 questions |
 
 Legend: ✅ done · 🔨 in progress · ⬜ not started · ⛔ blocked
 
@@ -89,7 +91,10 @@ Agents live in `.claude/agents/` (local only, never committed). Skills invoked v
 
 ### Rules
 
-- **One step at a time.** Each step works end to end before the next starts. Don't build ahead.
+- **Parallel pipeline (Baba, Dec 22; replaces "one step at a time"):** while one sub-step is in review or click-through, the next backend, the next screens and the next Phase 0 run in parallel on separate agents. Agents stay on disjoint files; Claude relays shape changes between them and posts an agent → task table after every hand-off. Max speed until Step 11 starts, then normal pace.
+- **Quality bar never drops:** every sub-step still gets backend review → fixes → UI build → UI review → fixes → full checks → Baba's click-through → commit + push (a click-through approval authorizes the commit and push of that sub-step).
+- **Responsive at every width (Baba, Dec 23):** every screen must fit from 320 px to 1920 px+ and at 200% zoom, with no sideways scroll or clipped controls. Prefer container queries where a layout depends on its own width (dialogs, grids). Part of every UI brief, review and click-through.
+- **Simple first:** simple defaults, with the advanced path behind "More options".
 - **Git:** commit on `develop`. `main` stays deployable and only gets merged from `develop`. Never commit `.claude/`.
 - **Each step ends green:** `bunx tsc --noEmit`, `bun run lint`, `bun run build`, tests.
 - **Small UX calls:** do what Homebase does. **Data, security, business calls:** ask Baba.
@@ -330,16 +335,21 @@ src/lib/errors.ts   shared error mapper: codes → friendly messages (also plain
 - Staff set weekly availability and request time off; admin approves/denies
 - Schedule builder warns when assigning someone unavailable or on approved time off
 
-### Step 8 — Time clock
-- Clock in/out from the staff Dash, tied to the current shift
-- Clock-in window around shift start (minutes TBD)
-- Cron flags missed clock-outs; admin edits punches with a required note (audited)
+### Step 8 — Time clock 🔨
+Spec: `docs/step-8-phase0-domain-model.md`. 8a: clock in/out card on Dash (15 min early window, Late after 5 min, Unscheduled link), Who's on now, missed clock-out flag (scheduled per punch, no cron, no auto-close) + "Clock-outs to check" until an admin acts, Set clock-out / Check with a required note, My hours + admin punch list on Time, schedule guards. 8b: admin edit/add/void with history, staff "Ask for a fix" via Requests, staff in-app notice on edits.
+- **8a done when:** staff clock in/out at the right shift; a forgotten clock-out reaches the person + admins and stays in review until an admin acts; Who's on now is right for early/late/unscheduled/past-due; punched shifts can't be deleted/reassigned/moved, deactivation and time-off approval never reopen them, archive is refused with open punches; reviewed, click-through passed.
+- **8b done when:** admins edit/add/void with a note and history (originals kept, nothing deleted); staff fix requests flow through Requests; reviewed, click-through passed.
 
-### Step 9 — Timesheets
-- Punches → hours per pay period; admin reviews, fixes, approves
-- CSV export for payroll (confirm hours-only is what Precious AFC's payroll wants)
+### Step 9 — Timesheets (Phase 0 🔨)
+Spec: `docs/step-9-phase0-domain-model.md` (research: `docs/step-9-phase0-research.md`). Hours only, no rates. Starts after 8b is committed.
+- **9a done when:** the org picks a pay period (weekly / every 2 weeks / twice a month / monthly); the Timesheets page shows each person's regular + OT hours (40 h per workweek across homes and periods) for a period; blockers (open or flagged punches, pending fixes, shifts with no clock-in) must be settled; admins approve per person or "Approve all", which locks those hours (Reopen with a note keeps the old version); basic CSV + print summary of approved hours; reviewed, click-through passed.
+- **9b done when:** optional per-person Payroll ID; the one provider preset Precious AFC needs (once provider + sample file are known); per-home / per-day / draft exports behind More options; staff see their period hours; reviewed, click-through passed.
 
-### Step 10 — Residents and launch readiness
+### Step 10 — Residents and launch readiness 🔨
+Spec: `docs/step-10-phase0-domain-model.md` (research: `docs/step-10-phase0-research.md`).
+- **10a done when:** residents grouped by home with a face sheet (DNR, allergies, diet, mobility) and contacts; admins add/edit/move out/move home/move back in/entered in error with duplicate handling; every list/profile open is logged first (access log page for admins); staff read-only; 15-min "Are you …?" lock + 12 h idle sign-out; no resident data in URLs or titles; reviewed, click-through passed.
+- **10b done when:** documents (DNR order staff-visible, the rest admin-only) served only via the authenticated file action with logging; due dates with Due soon / Overdue; monthly weights; Dash "forms due" count; reviewed, click-through passed.
+- **10c:** launch hardening (below).
 - Residents grouped by home
 - Convex Professional + BAA, Resend BAA
 - Production deploy, backups reviewed, real-data migration plan, final security pass
@@ -508,7 +518,7 @@ Admin and Staff only. Manager comes later.
 
 ## 6. Data rules
 
-- **Time:** UTC milliseconds. Each home's IANA `timezone` decides display **and** "what day is it here" (weeks, overnight shifts, pay periods). Never compute day boundaries in UTC. Zone math via the dependency-free Intl helper in `convex/lib/localTime.ts` (Step 6).
+- **Time:** UTC milliseconds. Each home's IANA `timezone` decides display **and** "what day is it here" (schedule weeks, overnight shifts). **Exception (Step 9):** payroll days, workweeks and pay periods use one org payroll zone (default: oldest active home's zone, fixed after the first approval), because a workweek must be one fixed 168-hour block for staff who float between homes. Never compute day boundaries in UTC. Zone math via the dependency-free Intl helper in `convex/lib/localTime.ts` (Step 6).
 - **Soft delete only:** homes `archivedAt`, members `status: "deactivated"`.
 - **Audit log (Step 3+):** append-only, every org-data mutation writes a row, never passwords/tokens, six-year retention.
 - **Indexes:** every org-owned table has `orgId` + `by_orgId`. Names include every field (`by_orgId_and_userId`). `.withIndex()`, never `.filter()` on a full table. Bound every list.
@@ -531,8 +541,16 @@ Admin and Staff only. Manager comes later.
 | `availability` | 7 | orgId, memberId, timezone, versions[1..2]{effectiveFrom, ranges[]{weekday, startMin, endMin, kind}}, updatedBy, updatedAt | `by_orgId`, `by_memberId` |
 | `timeOff` | 7 | orgId, memberId, startsAt, endsAt, reason?, status, decidedBy? | `by_orgId_and_status`, `by_memberId_and_startsAt` |
 | `punches` | 8 | orgId, homeId, memberId, shiftId?, clockInAt, clockOutAt?, editedBy?, editNote? | `by_memberId_and_clockInAt`, `by_orgId_and_clockInAt`, `by_shiftId` |
-| `timesheets` | 9 | orgId, memberId, periodStart, periodEnd, status, approvedBy? | `by_orgId_and_periodStart` |
-| `residents` | 10 | orgId, homeId, name, mhwinId, dob, serviceType, (TBD) | `by_orgId`, `by_homeId` |
+| `timesheets` | 9 | orgId, memberId, periodStart, periodEnd, windowStartAt, periodEndAt, version, status (approved/reopened), frozen hours snapshot, approvedBy/At, reopen note? | `by_orgId_and_periodStart`, `by_memberId_and_status_and_periodEndAt` |
+| `payrollSettings` | 9 | orgId, timezone, payPeriod rule history (≤24), workweek history | `by_orgId` |
+| `noClockInReviews` | 9 | orgId, shiftId, memberId, shiftStartsAt, "didn't work" by/at | `by_orgId_and_shiftStartsAt` |
+| `timesheetExports` | 9 | orgId, periodStart, format, draft?, by/at (no file stored) | `by_orgId_and_periodStart` |
+| `residents` | 10a | orgId, homeId (current), status (current/moved_out/entered_in_error), firstName, lastName, preferredName?, dob, room?, dnrStatus, allergyStatus, allergies?, diet?, mobility?, mhwinId?, serviceType?, insuranceTypes? (type only), details? (admin-only), createdBy, updatedAt — no SSN/insurance IDs | `by_homeId_and_status_and_lastName`, `by_orgId_and_status`, `by_orgId_and_dob` |
+| `residentStays` | 10a | orgId, residentId, homeId, admittedOn, admission, emergency?, dischargedOn?, discharge?, dischargeTo?, dischargeReason? (the register) | `by_residentId_and_admittedOn`, `by_homeId_and_admittedOn`, `by_orgId` |
+| `residentContacts` | 10a | orgId, residentId, role, name, organization?, phone?, altPhone?, email?, address?, isEmergency, sortOrder, removedAt? | `by_residentId_and_removedAt`, `by_orgId` |
+| `residentAccessLog` | 10a | orgId, memberId, sessionId, kind (list/profile/document_view/document_download/export), homeId?, residentId?, documentId? | `by_sessionId_and_kind_and_residentId`, `by_sessionId_and_kind_and_homeId`, `by_residentId`, `by_orgId`, `by_memberId` |
+| `residentDocuments` | 10b | orgId, residentId, homeId, type (incl. dnrOrder / advanceDirective), title?, completedOn, storageId (never returned), contentType, size, staffCanView, replacesId?, uploadedBy, voidedAt?/By?/Reason? | `by_residentId_and_type_and_voidedAt_and_completedOn`, `by_residentId_and_staffCanView_and_voidedAt`, `by_residentId`, `by_storageId`, `by_orgId` |
+| `residentWeights` | 10b | orgId, residentId, measuredOn, pounds, recordedBy, voidedAt?/By? | `by_residentId_and_voidedAt_and_measuredOn`, `by_orgId` |
 | `residentPlans` | 11 | orgId, residentId, homeId, effectiveMonth, iposGoalsText, scCmName, serviceType, createdBy | `by_residentId`, `by_orgId_and_effectiveMonth` |
 | `planObjectives` | 11 | orgId, planId, residentId, serviceCode, objectiveCode, description, shifts, defaultMinutes, isActive | `by_planId`, `by_residentId` |
 | `dailyLogs` | 11 | orgId, homeId, residentId, planId, date, status, isLoa, supervisorMemberId?, supervisorSignedAt? | `by_residentId_and_date`, `by_orgId_and_date` |
@@ -808,6 +826,21 @@ convex/  orgs  homes  members  invites  platform  shifts  shiftRequests  availab
 | Dec 22, 2026 | Admin punch edits need a note (≤200, no resident info; admins only, never in audit or email); staff are told in-app, not by email; staff can "Ask for a fix" (behind More options) via the Requests inbox but never edit punches |
 | Dec 22, 2026 | Punches are voided, never deleted, and kept ≥3 years (MI R 408.702 / MCL 408.479; FLSA 29 CFR 516); a shift with punches can't be deleted, reassigned or moved to another home (time edits allowed) |
 | Dec 22, 2026 | Sleep time is not deducted in the app — ask Precious AFC's payroll provider about 24h+ shifts under a sleep agreement; also ask about pay period and the "8 and 80" overtime option (Step 9) |
+| Dec 22, 2026 | "Late" = first clock-in on a shift 5+ min after its start (computed, never stored; information only, no pay effect) |
+| Dec 22, 2026 | "I forgot to clock in": the admin adds the punch ("Use scheduled times"); Step 9 timesheet review lists published shifts with no clock-in |
+| Dec 22, 2026 | A missed clock-out stays in an admin's review list until an admin acts on it, however it was closed; Step 9 won't approve a period with unreviewed punches |
+| Dec 22, 2026 | Step 9: pay period is a per-org setting (weekly, every 2 weeks, twice a month 1st–15th / 16th–end, monthly); Precious AFC uses twice a month. Export offers a basic spreadsheet (CSV) by default plus provider presets and a printable summary |
+| Dec 22, 2026 | Payroll uses one org payroll zone (default oldest active home's zone; fixed after the first approval) for days, workweeks and pay periods; approval locks the hours by time range (period + its first workweek); no in-order approval rule |
+| Dec 22, 2026 | Step 9 defaults (Baba): overtime = over 40 h per 7-day workweek, no 8-and-80 in v1; workweek starts on the existing org week-start day (Sunday); hours split at midnight; hours only, no wages (per-home split behind More options) |
+| Dec 22, 2026 | Shifts with no clock-in must be settled ("Add clock-in" or "Didn't work") before approving; approve per person or "Approve all" once nothing blocks; only after the period ends; no staff sign-off in v1 |
+| Dec 22, 2026 | Approval locks that person's hours for the period; Reopen needs a note and keeps the old version; approved timesheets kept forever as frozen copies |
+| Dec 22, 2026 | Export: approved hours only (marked draft behind More options), one row per person per period (per-day / per-home behind More options), 2 decimals, no rounding before export; optional admin-only Payroll ID for provider presets |
+| Dec 22, 2026 | Go-live: the first period's note explains hours before go-live aren't included; recommend Precious AFC starts clocking in on a Sunday (workweek start) |
+| Dec 22, 2026 | Step 10 defaults (Baba): treat Precious AFC as a HIPAA covered entity (lawyer confirms); no Vercel BAA — PHI never touches Vercel (no resident data in URLs or server-side reads); Convex Professional + BAA signed before any real resident; PHI never emailed (Resend can't sign a BAA) |
+| Dec 22, 2026 | Residents: staff see all residents read-only (face sheet + contacts), documents admin-only unless "Staff can view"; no SSN or insurance ID numbers (insurance type only); minimal monthly weight with a due flag; no MAR in v1; resident notes are Step 11 |
+| Dec 22, 2026 | Security: server session ends after 12 h unused; Residents screens lock after 15 min idle; no MFA in v1 (encourage Google 2-Step); log every resident profile view and document view/download, admins see "Recent access", kept 6 years |
+| Dec 22, 2026 | Daily backups + restore drill before launch + monthly offsite copy; operator exit = full export, 30-day grace, then permanent deletion (the one hard-delete exception); residents move between homes as one record with history (admin only); no inspector logins; current residents typed in by admins after the BAA (no bulk import) |
+| Dec 22, 2026 | Step 10 review outcomes: a home move restarts the assessment plan + care agreement; session = 12 h unused (server) + client idle sign-out shared across tabs, 7-day total cap; only the DNR order document type is staff-visible by default (advance directives admin-only); no resident ids in URLs or names in page titles; operator-exit machinery deferred until an operator gives notice or a second org signs |
 | Dec 12, 2026 | Org status machine: pending→approved/rejected · rejected→approved (platform) · rejected→pending (org admin `resubmit`) · approved→suspended · suspended→approved (`reinstate`); everything else `CONFLICT` |
 
 ---
@@ -873,17 +906,17 @@ Findings from reviews, parked under the step that fixes them.
 - [x] Product name for the browser tab → "Home" for now
 
 **Anytime**
-- [ ] `dropdown-menu.tsx`: comment the `py-3 md:py-1` edits so a future `shadcn add dropdown-menu` doesn't silently undo them
-- [ ] `app-shell-skeleton.tsx`: `TAB_ITEMS = 5` but staff see 4 → small tab-bar shift on load
+- [x] `dropdown-menu.tsx`: comment the `py-3 md:py-1` edits so a future `shadcn add dropdown-menu` doesn't silently undo them *(Dec 23)*
+- [x] `app-shell-skeleton.tsx`: `TAB_ITEMS = 5` but staff see 4 → small tab-bar shift on load *(Dec 23: empty bar, same height)*
 - [ ] `MobileNavFrame`: add `pb-[env(safe-area-inset-bottom)]` if `viewport-fit=cover` is ever turned on
-- [ ] `ui/card.tsx` still uses `rounded-xl` (§7 says `rounded-md`/`rounded-lg`)
+- [x] `ui/card.tsx` still uses `rounded-xl` (§7 says `rounded-md`/`rounded-lg`) *(Dec 23)*
 - [x] Stray `C:\Users\Chi\package.json` / `package-lock.json` → moved to `C:\Users\Chi\stray-npm-backup\`
 - [x] `.gitattributes` for line endings (LF)
 
 ---
 
 **Step 6** (from the 6a reviews)
-- [ ] Week grid: roving-focus arrow-key navigation (today every cell has its own tab stop)
+- [x] Week grid: roving-focus arrow-key navigation (today every cell has its own tab stop) *(done Dec 23: one tab stop, arrows/Home/End, `grid-focus.ts` + tests)*
 - [ ] "Other homes" picker list throws to the error boundary on failure (same as Team) → inline error
 - [ ] Shift `remove` is a hard delete: Step 8 punches must refuse deleting a shift with punches, or switch to soft delete
 - [ ] `listWeek` hook keep-previous-week logic untested (edge-runtime Vitest has no hook tests) → extract to a pure function or add a DOM test env
@@ -894,9 +927,18 @@ Findings from reviews, parked under the step that fixes them.
 - [ ] 7a: deactivated members' availability docs count toward the 500-doc warning cap (oldest first), and `publishWeekPreview` ignores that truncation — consider deleting availability on deactivation (audit keeps history); years away for Precious AFC (Later)
 - [x] 7b: make `shiftRequests.pending` internal once the UI reads `requests.inbox` (+ a test that it isn't public) — before 7b is marked done
 - [ ] 7b: drop `opens`/`weekDate` from `notifications.list` once the bell navigates by `href`
-- [ ] Flaky test: `convex/auth.test.ts` rate-limit tests sometimes fail under the full parallel run (pass alone) — make them independent of shared limiter state
+- [x] Flaky test: `convex/auth.test.ts` rate-limit tests sometimes fail under the full parallel run (pass alone) — make them independent of shared limiter state — fixed Dec 22: scrypt timeouts under load; frozen clock in auth tests + 20s suite timeout
 - [ ] 7b: no UI yet for an admin to cancel someone else's approved time off (server supports it until it ends) — likely from the week grid's "Off" badge or the person's Team row (Later)
 - [ ] **Activity (Baba, Dec 22 — build near the end):** a full "Activity" page behind the bell ("See all": paged history beyond the newest 50, filter by type) plus notices for account events not covered yet — role changed, primary home changed, an admin edited your availability, invite accepted (for admins), and Step 8 punch edits/missed clock-outs. Same rules: ids only in rows, no notes/PHI, in-app by default
+- [ ] Launch: security headers + `robots.ts` done (Dec 22); full CSP is **report-only** — enforce after a DevTools click-through shows no violations (sign-in, Google, live data, invite); nonce-based strict CSP before real resident data (Step 10); HSTS preload once the prod domain is final; CSP `report-to` endpoint
+- [ ] Step 9: read open punches via `by_orgId_and_status_and_clockInAt`, not the week range — `punches.list`/`mine` only carry in punches that started ≤5 days before the week (8b review)
+- [ ] 10a: register pages can come back short (entered-in-error stays filtered in code) — add an index-level flag on the stay if it ever matters
+- [x] 10b: `markEnteredInError` must also refuse when the resident has documents or weights *(done in 10b backend, Dec 23)*
+- [ ] 10c: rate-limit `residents.openProfile` (access log can be flooded) in the launch rate-limit pass
+- [x] 8b: Add a punch for a deactivated member (e.g. their last shift) *(done in 8b review fixes; "No access" label; click-through passed Dec 23)*
+- [ ] 10a: archived homes' registers, `details` extras, post-add prompts, dev double-open dedupe — all moved into the 10a review fixes (Dec 23); tick when they land
+- [ ] 10b: bind resident uploads to org/member via an upload HTTP action before a second org signs up (today storage ids are unbound; `create` accepts only uploads under 1 h old)
+- [ ] Convex "AI files are out of date" notice — run `npx convex ai-files install` at a quiet moment
 
 ## 13. Later backlog
 
@@ -911,6 +953,8 @@ Findings from reviews, parked under the step that fixes them.
 ## 14. Session log
 
 Newest first. One or two lines per session.
+
+- **Dec 22–23, 2026** — Max-speed parallel run (Baba). Step 8: 8a backend + UI and 8b backend built, reviewed, fixed; 8b UI wired and reviewed (one blocker: stale-edit check; fixes in progress). Step 9: Baba's defaults, pay-period/overtime/CSV libs + UI groundwork, 9a backend building. Step 10: Baba's defaults, security headers + `robots.ts`, 10a backend built/reviewed/fixed (zone tests, role × cross-org matrix, session expiry), 10a UI wired and in review, 10b backend + screens started. Responsive audit of every built screen (week grid now switches on its own width; dialogs scroll at short heights; auth cards scroll at 200%). Later Dec 23: 8b UI fixes, 9a + 10b backend review fixes, idle sign-out loop + lock fixes, polish (week-grid arrow keys); Step 11 + 12 research done. **Step 8 click-through passed → committed** with Steps 9/10 in progress (Baba: "commit them"). 1,575 tests; tsc/lint/build green.
 
 - **Dec 22, 2026** — 6c UI (open shifts, Request / Can't make it, admin queue) + 7a (availability with scheduled changes, warn-never-block grid markers/picker/publish warnings) + 7b (time off with whole-day default, one Requests inbox, approve dialog with affected shifts + coverage gaps, `requests.pendingCount` badge, bell `href`). Every backend and UI piece reviewed, fixes applied; `shiftRequests.pending` removed. 1035 tests. Click-through passed. **Step 7 ✅.** In parallel: Step 8 research, Baba's 13 defaults, domain model, pre-build review (approve with changes). Baba asked for an Activity page (logged, near the end).
 - **Dec 21, 2026** — 5.3 org picker built (`/` routing + picker, last org per person per device via shared `device-storage`, Switch organization in the account menu, `/onboarding/home?org=`); `users.current` returns `userId`. Reviewed APPROVE WITH CHANGES; all fixes applied; committed. **Step 5 ✅.** Step 6 Phase 0: research (`docs/step-6-phase0-research.md`), Baba's defaults logged (max shift length 7 days), domain model drafted, grilling round 1 asked.

@@ -5,6 +5,8 @@ import { useCurrentOrg } from "../components/current-org-provider";
 import { api } from "../../../../convex/_generated/api";
 
 // Sets the day the org's schedule week begins, 0 (Sunday) to 6 (Saturday).
+// Resolves with overtimeFrom: the date overtime starts using the new
+// workweek, or null when it applies at once (no approved timesheets yet).
 // Admins only (the server checks). Rethrows server errors for the caller.
 export const useSetWeekStartDay = () => {
   const { orgId } = useCurrentOrg();
@@ -15,7 +17,7 @@ export const useSetWeekStartDay = () => {
     async (weekStartDay: number) => {
       setIsPending(true);
       try {
-        await mutation({ orgId, weekStartDay });
+        return await mutation({ orgId, weekStartDay });
       } finally {
         setIsPending(false);
       }

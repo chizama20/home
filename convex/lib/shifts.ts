@@ -92,13 +92,18 @@ export async function findOverlappingShift(
 // lib/shiftRequests.ts describes (a pending drop by that member is
 // approved). Returns the notices for the caller to insert once. Used by
 // deactivation (openUpcomingShiftsOf), approving a drop, and approving
-// time off (Step 7b, timeOff.approve).
+// time off (Step 7b, timeOff.approve). A shift someone clocked in to
+// (hasPunches) is never opened: every caller skips those first, and this
+// throws CONFLICT as the last line of defence (Step 8a).
 export async function unassignShift(
   ctx: OrgMutationCtx,
   shift: Doc<"shifts">,
   auditAfter: Record<string, unknown>,
   notify: boolean,
 ): Promise<NewNotice[]> {
+  if (shift.hasPunches === true) {
+    throw appError("CONFLICT", "Someone clocked in to this shift, so it can't be opened.");
+  }
   await ctx.db.patch("shifts", shift._id, { memberId: undefined, updatedAt: Date.now() });
   await writeAudit(ctx, {
     action: "shifts.update",
@@ -119,34 +124,47 @@ export async function unassignShift(
 // `since` (the moment of deactivation) into open shifts via unassignShift,
 // recording deactivatedMemberId so the change traces back to the
 // deactivation (the actor is the admin who deactivated). A shift already
-// running then stays with them: they worked it. `more` is true when such
-// shifts remain; opened shifts leave the member's index range, so calling
-// again with the same `since` continues where this left off (PLAN.md §11,
-// Dec 21). Each shift adds one pending-requests index read; the member's
-// own requests were cancelled first, so there is nothing to notify.
+// running then stays with them: they worked it. So does one they clocked
+// in to early (hasPunches, Step 8a). Skipped shifts stay in the member's
+// index range, so paging is a cursor: `nextAfter` is the last examined
+// startsAt (a member's shifts never overlap, so starts strictly increase)
+// and the next call reads from `after` (default `since`). `more` is true
+// when such shifts remain (PLAN.md §11, Dec 21). Each shift adds one
+// pending-requests index read; the member's own requests were cancelled
+// first, so there is nothing to notify.
 export async function openUpcomingShiftsOf(
   ctx: OrgMutationCtx,
   memberId: Id<"members">,
   since: number,
-): Promise<{ opened: number; more: boolean }> {
+  after?: number,
+): Promise<{ opened: number; more: boolean; nextAfter: number }> {
+  const from = after ?? since;
   const upcoming = await ctx.db
     .query("shifts")
     .withIndex("by_memberId_and_startsAt", (q) =>
-      q.eq("memberId", memberId).gt("startsAt", since),
+      q.eq("memberId", memberId).gt("startsAt", from),
     )
     .take(OPEN_SHIFTS_BATCH + 1);
   const batch = upcoming.slice(0, OPEN_SHIFTS_BATCH);
   const notices: NewNotice[] = [];
+  let opened = 0;
   for (const shift of batch) {
+    if (shift.hasPunches === true) continue;
     notices.push(...(await unassignShift(ctx, shift, { deactivatedMemberId: memberId }, false)));
+    opened++;
   }
   await createNotifications(ctx, notices);
-  return { opened: batch.length, more: upcoming.length > OPEN_SHIFTS_BATCH };
+  return {
+    opened,
+    more: upcoming.length > OPEN_SHIFTS_BATCH,
+    nextAfter: batch.length === 0 ? from : batch[batch.length - 1].startsAt,
+  };
 }
 
 // Throws CONFLICT when `homeId` has a shift that hasn't ended by `now`
-// (upcoming or in progress: both have endsAt > now). One indexed read.
-// homes.archive calls it (PLAN.md §11, Dec 21).
+// (upcoming or in progress: both have endsAt > now), or someone is still
+// clocked in there (an open punch, Step 8a: catches unscheduled ones). Two
+// indexed reads. homes.archive calls it (PLAN.md §11, Dec 21).
 export async function assertNoUpcomingShifts(
   ctx: QueryCtx,
   homeId: Id<"homes">,
@@ -162,6 +180,16 @@ export async function assertNoUpcomingShifts(
     throw appError(
       "CONFLICT",
       "This home has upcoming shifts. Delete them or move them to another home first.",
+    );
+  }
+  const clockedIn = await ctx.db
+    .query("punches")
+    .withIndex("by_homeId_and_status", (q) => q.eq("homeId", homeId).eq("status", "open"))
+    .first();
+  if (clockedIn !== null) {
+    throw appError(
+      "CONFLICT",
+      "Someone is still clocked in at this home. Set their clock-out first, then archive it.",
     );
   }
 }

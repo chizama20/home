@@ -58,6 +58,37 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  // No PHI on the Next server (docs/step-10-phase0-domain-model.md §10):
+  // src/ never reads Convex outside the browser's React client, so no
+  // server component, route handler, server action or proxy can fetch
+  // resident data. src/lib/privacy-guards.test.ts checks this rule fires.
+  {
+    files: ["src/**/*.{ts,tsx,js,jsx,mjs,cjs}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "convex/nextjs",
+              message: "No server-side Convex reads in src/ (keeps PHI off the Next server)",
+            },
+            {
+              name: "convex/browser",
+              message: "No server-side Convex reads in src/ (keeps PHI off the Next server)",
+            },
+            {
+              // The server-side token is what a server read would use; the
+              // proxy needs only the middleware.
+              name: "@convex-dev/auth/nextjs/server",
+              importNames: ["convexAuthNextjsToken"],
+              message: "No server-side Convex reads in src/ (keeps PHI off the Next server)",
+            },
+          ],
+        },
+      ],
+    },
+  },
   // Temporal exists in the Convex cloud runtime but not in convex-test
   // (Node 22 edge VM) or every browser, so code using it passes review and
   // crashes elsewhere. Zone math goes through convex/lib/localTime.ts.
@@ -92,6 +123,9 @@ const eslintConfig = defineConfig([
       "convex/users.ts",
       "convex/auth.ts",
       "convex/inviteLinks.ts",
+      // Internal only: called by POST /resident-files with the org id from
+      // the HTTP body (it runs requireMember itself) and by the cron.
+      "convex/residentFiles.ts",
     ],
     rules: {
       "no-restricted-imports": "off",

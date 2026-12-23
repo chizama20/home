@@ -1,10 +1,13 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
+import type { QueryCtx } from "./_generated/server";
 import { adminQuery } from "./lib/access";
 import { outsideHours, type ResolveCache } from "./lib/availabilityRules";
 import { activeAvailability } from "./lib/scheduleWarnings";
+import { needsReviewItemValidator, needsReviewList } from "./lib/punches";
 import { affectedShiftsOf, timeOffFields, timeOffView } from "./lib/timeOff";
-import { shiftRequestKindValidator } from "./lib/validators";
+import { lockedFlags } from "./lib/timesheetLock";
+import { fixTimesValidator, shiftRequestKindValidator } from "./lib/validators";
 
 // The admin Requests inbox (Step 7b, docs/step-7-phase0-domain-model.md
 // §5.2; PLAN.md §11 Dec 22): shift requests and time-off requests in one
@@ -15,6 +18,49 @@ const INBOX_LIMIT = 100;
 
 // A time-off item's affected shifts counted this far ("20+ shifts").
 const AFFECTED_CAP = 21;
+
+// The inbox's "Hours fixes" group: pending fixes, oldest first (one read
+// of 100), with what each card shows. Names and homes come from the
+// inbox's caches.
+async function hoursFixesList(
+  ctx: QueryCtx & { orgId: Id<"orgs"> },
+  nameOf: (memberId: Id<"members">) => Promise<string | null>,
+  homeOf: (homeId: Id<"homes">) => Promise<Doc<"homes"> | null>,
+) {
+  const rows = await ctx.db
+    .query("punchCorrections")
+    .withIndex("by_orgId_and_status", (q) => q.eq("orgId", ctx.orgId).eq("status", "pending"))
+    .take(INBOX_LIMIT + 1);
+  const items = [];
+  for (const fix of rows.slice(0, INBOX_LIMIT)) {
+    const home = await homeOf(fix.homeId);
+    const punch = await ctx.db.get("punches", fix.punchId);
+    const member = await ctx.db.get("members", fix.memberId);
+    // Never deleted; fail closed on anything unexpected.
+    if (home === null || punch === null || member === null) continue;
+    const shift = punch.shiftId === undefined ? null : await ctx.db.get("shifts", punch.shiftId);
+    items.push({
+      _id: fix._id,
+      punchId: fix.punchId,
+      requesterId: fix.memberId,
+      requesterName: await nameOf(fix.memberId),
+      active: member.status === "active",
+      homeId: home._id,
+      homeName: home.name,
+      timezone: home.timezone,
+      punch: fix.punchBefore,
+      requested: fix.requested,
+      scheduled: shift === null ? null : { startsAt: shift.startsAt, endsAt: shift.endsAt },
+      reason: fix.reason ?? null,
+      createdAt: fix._creationTime,
+    });
+  }
+  const locked = await lockedFlags(
+    ctx,
+    items.map((item) => ({ memberId: item.requesterId, from: item.punch.clockInAt, to: item.punch.clockOutAt })),
+  );
+  return { items: items.map((item, i) => ({ ...item, locked: locked[i] })), truncated: rows.length > INBOX_LIMIT };
+}
 
 // The Requests inbox. Admin only. `now` is the client's clock rounded to
 // the minute (queries can't read the clock). Items, merged by startsAt:
@@ -31,6 +77,15 @@ const AFFECTED_CAP = 21;
 // last row read on the full side (items starting later are dropped), so
 // what's shown is always the soonest pending requests, with none missing
 // before the cut.
+// clockOutsToCheck (Step 8a): its own group, outside the merged list and
+// its cut (punch items are past and sort by clock-in): punches.needsReview's
+// read and shape, with its own `truncated`.
+// hoursFixes (Step 8b): pending "Ask for a fix" requests, oldest first,
+// its own group like clockOutsToCheck (read of 100, `truncated`). Each:
+// the requester (active false: deactivated, still approvable), the
+// punch's home, its times when asked (`punch`) and the `requested` ones,
+// the tied shift's times (scheduled vs actual) and the reason (admins
+// only).
 export const inbox = adminQuery({
   args: { now: v.number() },
   returns: v.object({
@@ -61,8 +116,33 @@ export const inbox = adminQuery({
       ),
     ),
     truncated: v.boolean(),
+    clockOutsToCheck: v.object({ items: v.array(needsReviewItemValidator), truncated: v.boolean() }),
+    hoursFixes: v.object({
+      items: v.array(
+        v.object({
+          _id: v.id("punchCorrections"),
+          punchId: v.id("punches"),
+          requesterId: v.id("members"),
+          requesterName: v.union(v.string(), v.null()),
+          active: v.boolean(),
+          homeId: v.id("homes"),
+          homeName: v.string(),
+          timezone: v.string(),
+          punch: fixTimesValidator,
+          requested: fixTimesValidator,
+          scheduled: v.union(v.object({ startsAt: v.number(), endsAt: v.number() }), v.null()),
+          reason: v.union(v.string(), v.null()),
+          createdAt: v.number(),
+          // The punch is in an approved timesheet (Step 9): "Approved
+          // hours: reopen the timesheet to apply"; approving is refused.
+          locked: v.boolean(),
+        }),
+      ),
+      truncated: v.boolean(),
+    }),
   }),
   handler: async (ctx, args) => {
+    const clockOutsToCheck = await needsReviewList(ctx, args.now);
     const shiftRows = await ctx.db
       .query("shiftRequests")
       .withIndex("by_orgId_and_status_and_startsAt", (q) =>
@@ -94,6 +174,7 @@ export const inbox = adminQuery({
       }
       return homes.get(homeId) ?? null;
     };
+    const hoursFixes = await hoursFixesList(ctx, nameOf, homeOf);
 
     const shifts = shiftRows.slice(0, INBOX_LIMIT);
     // Availability is read once org-wide (two ranges) only when a claim
@@ -143,18 +224,20 @@ export const inbox = adminQuery({
     const cuts = [shiftRows, timeOffRows]
       .filter((rows) => rows.length > INBOX_LIMIT)
       .map((rows) => rows[INBOX_LIMIT - 1].startsAt);
-    if (cuts.length === 0) return { items, truncated: false };
+    if (cuts.length === 0) return { items, truncated: false, clockOutsToCheck, hoursFixes };
     const cut = Math.min(...cuts);
-    return { items: items.filter((i) => i.startsAt <= cut), truncated: true };
+    return { items: items.filter((i) => i.startsAt <= cut), truncated: true, clockOutsToCheck, hoursFixes };
   },
 });
 
-// The nav badge's count of pending requests (shift requests plus time off),
-// so the shell doesn't subscribe to the whole inbox. Admin only. Two index
-// reads of 100 each, no joins: `count` is at most 200 and `more` says
-// either read was full ("99+"-style). It doesn't know the clock, so a
-// request in the seconds between its start/end and its expiry job still
-// counts.
+// The nav badge's count of pending requests (shift requests, time off,
+// punches waiting for an admin's check, and hours fixes), so the shell
+// doesn't subscribe to the whole inbox. Admin only. Four index reads of
+// 100 each, no joins: `count` is at most 400 and `more` says a read was
+// full ("99+"-style). It
+// doesn't know the clock, so a request in the seconds between its
+// start/end and its expiry job still counts, and an open punch past due
+// counts once its check has flagged it (the inbox shows it sooner).
 export const pendingCount = adminQuery({
   args: {},
   returns: v.object({ count: v.number(), more: v.boolean() }),
@@ -171,9 +254,20 @@ export const pendingCount = adminQuery({
         q.eq("orgId", ctx.orgId).eq("status", "pending"),
       )
       .take(INBOX_LIMIT + 1);
+    const punchRows = await ctx.db
+      .query("punches")
+      .withIndex("by_orgId_and_reviewNeeded_and_clockInAt", (q) =>
+        q.eq("orgId", ctx.orgId).eq("reviewNeeded", true),
+      )
+      .take(INBOX_LIMIT + 1);
+    const fixRows = await ctx.db
+      .query("punchCorrections")
+      .withIndex("by_orgId_and_status", (q) => q.eq("orgId", ctx.orgId).eq("status", "pending"))
+      .take(INBOX_LIMIT + 1);
+    const reads = [shiftRows, timeOffRows, punchRows, fixRows];
     return {
-      count: Math.min(shiftRows.length, INBOX_LIMIT) + Math.min(timeOffRows.length, INBOX_LIMIT),
-      more: shiftRows.length > INBOX_LIMIT || timeOffRows.length > INBOX_LIMIT,
+      count: reads.reduce((sum, rows) => sum + Math.min(rows.length, INBOX_LIMIT), 0),
+      more: reads.some((rows) => rows.length > INBOX_LIMIT),
     };
   },
 });

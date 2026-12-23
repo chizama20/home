@@ -7,6 +7,7 @@ import {
   checkPerson,
   checkShiftForm,
   emptyShiftForm,
+  isPunched,
   OPEN_SHIFT,
   shiftFormFrom,
   toFieldError,
@@ -124,5 +125,32 @@ describe("person choice", () => {
   it("prefills an open shift as open", () => {
     const open = { ...shift(["2026-12-21", "07:00"], ["2026-12-21", "15:00"]), memberId: null };
     expect(shiftFormFrom(open, TZ).memberId).toBe(OPEN_SHIFT);
+  });
+});
+
+describe("clocked-in shifts (Step 8)", () => {
+  it("are locked only when hasPunches is true", () => {
+    expect(isPunched({ hasPunches: true })).toBe(true);
+    expect(isPunched({ hasPunches: false })).toBe(false);
+    expect(isPunched({})).toBe(false);
+    expect(isPunched(null)).toBe(false);
+  });
+
+  it("put the guards' CONFLICTs under the right field", () => {
+    const reassign = new ConvexError({
+      code: "CONFLICT",
+      message: "Jane clocked in to this shift, so it can't move to someone else or another home.",
+      field: "memberId",
+    });
+    expect(toFieldError(reassign, "x")).toEqual({ field: "memberId", message: reassign.data.message });
+    const overlap = new ConvexError({
+      code: "CONFLICT",
+      message: "Jane's clock-in is 6:58 AM – 3:04 PM, so the shift must still overlap it.",
+      field: "startTime",
+    });
+    expect(toFieldError(overlap, "x")).toEqual({ field: "startTime", message: overlap.data.message });
+    // There's no home picker in the dialog: a home move lands above Save.
+    const home = new ConvexError({ code: "CONFLICT", message: "Moved", field: "homeId" });
+    expect(toFieldError(home, "x")).toEqual({ field: "form", message: "Moved" });
   });
 });

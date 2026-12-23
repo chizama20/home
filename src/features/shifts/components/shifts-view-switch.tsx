@@ -52,7 +52,7 @@ export const ShiftsViewSwitch = ({ current }: { current: View }) => {
                 : "text-foreground/60 hover:text-foreground dark:text-muted-foreground dark:hover:text-foreground",
             )}
           >
-            <span className="truncate">{view.label}</span>
+            <span className="truncate" title={view.label}>{view.label}</span>
           </Link>
         );
       })}

@@ -42,4 +42,14 @@ crons.interval(
   {},
 );
 
+// Abandoned or refused resident uploads (Step 10b, §11.15). Any future
+// feature that stores files must be added to the check in
+// convex/residentFiles.ts, or its files get deleted.
+crons.interval(
+  "delete orphaned resident uploads",
+  { hours: 24 },
+  internal.residentFiles.cleanupOrphanUploads,
+  {},
+);
+
 export default crons;

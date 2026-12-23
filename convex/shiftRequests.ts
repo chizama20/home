@@ -211,8 +211,9 @@ export const claim = orgMutation({
 // approves. When the shift starts within 7 days, every other active admin
 // gets an in-app dropRequested notice (no email). Errors: NOT_FOUND
 // (another org's, missing, or a draft); VALIDATION reason (too long);
-// CONFLICT when the shift has started, isn't the caller's, or the caller
-// already asked about it or has MAX_PENDING_PER_MEMBER requests waiting.
+// CONFLICT when the shift has started, isn't the caller's, they already
+// clocked in to it (Step 8a), or the caller already asked about it or has
+// MAX_PENDING_PER_MEMBER requests waiting.
 export const drop = orgMutation({
   args: { shiftId: v.id("shifts"), reason: v.optional(v.string()) },
   returns: v.id("shiftRequests"),
@@ -222,6 +223,9 @@ export const drop = orgMutation({
     const shift = await getRequestableShift(ctx, args.shiftId, now);
     if (shift.memberId !== ctx.member._id) {
       throw appError("CONFLICT", "You're not working this shift.");
+    }
+    if (shift.hasPunches === true) {
+      throw appError("CONFLICT", "You've clocked in to this shift. Talk to your admin.");
     }
     await assertCanRequest(ctx, ctx.member._id, shift._id);
     const requestId = await insertRequest(ctx, shift, "drop", reason);
@@ -427,8 +431,9 @@ async function getDecidable(ctx: OrgCtx, requestId: Id<"shiftRequests">, now: nu
 //   denies every other pending claim on it (each claimer told in-app), and
 //   tells the requester (requestDecided approved, instead of
 //   shiftAssigned).
-// - drop: the requester still works it. Opens it (it stays published; the
-//   admin can assign it next) via unassignShift, and tells the requester.
+// - drop: the requester still works it and hasn't clocked in to it (Step
+//   8a). Opens it (it stays published; the admin can assign it next) via
+//   unassignShift, and tells the requester.
 // The requester's notice is emailed when the shift starts within 7 days.
 // Audit: one shiftRequests.approve row, one shifts.update row (with
 // requestId), and a shiftRequests.deny row per auto-denied claim.
@@ -476,6 +481,11 @@ export const approve = adminMutation({
     } else {
       if (shift.memberId !== request.requesterId) {
         throw appError("CONFLICT", "That person no longer works this shift.");
+      }
+      // Clock-in cancels their pending drop; this is the race backstop.
+      if (shift.hasPunches === true) {
+        const name = (await ctx.db.get("users", requester.userId))?.name;
+        throw appError("CONFLICT", `${name ?? "They"} already clocked in to this shift.`);
       }
       await closeRequest(ctx, request, "approved");
       notices.push(...(await unassignShift(ctx, shift, { requestId: request._id }, true)));

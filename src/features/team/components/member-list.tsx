@@ -124,17 +124,23 @@ interface MemberRowProps {
 const MemberRow = ({ member, isSoleAdmin, triggerRef, onAction }: MemberRowProps) => {
   const name = memberName(member);
   const home = member.primaryHome;
+  const homeText =
+    home === null ? "No primary home" : home.archived ? `${home.name} (archived)` : home.name;
 
   return (
     <li className="flex items-center gap-3 py-3 pr-2 pl-4">
       <div className="min-w-0 flex-1 sm:grid sm:grid-cols-4 sm:items-center sm:gap-4">
         <div className="min-w-0 sm:col-span-2">
           <p className="flex min-w-0 items-center gap-2 text-sm">
-            <span className="truncate font-medium">{name}</span>
+            <span title={name} className="truncate font-medium">
+              {name}
+            </span>
             {member.isSelf && <Badge variant="secondary">You</Badge>}
           </p>
           {member.name !== null && member.email !== null && (
-            <p className="truncate text-xs text-muted-foreground">{member.email}</p>
+            <p title={member.email} className="truncate text-xs text-muted-foreground">
+              {member.email}
+            </p>
           )}
         </div>
         {/* One line on phones; the role and home columns from sm up. */}
@@ -143,8 +149,11 @@ const MemberRow = ({ member, isSoleAdmin, triggerRef, onAction }: MemberRowProps
           <span aria-hidden="true" className="text-muted-foreground sm:hidden">
             ·
           </span>
-          <span className={home === null || home.archived ? "truncate text-muted-foreground" : "truncate"}>
-            {home === null ? "No primary home" : home.archived ? `${home.name} (archived)` : home.name}
+          <span
+            title={homeText}
+            className={home === null || home.archived ? "truncate text-muted-foreground" : "truncate"}
+          >
+            {homeText}
           </span>
         </p>
       </div>

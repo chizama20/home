@@ -171,7 +171,7 @@ const NotificationPanel = ({ hasUnread, onNavigate }: NotificationPanelProps) =>
                   />
                   <span className="min-w-0 flex-1 space-y-0.5">
                     <span className="flex items-baseline justify-between gap-2">
-                      <span className={cn("min-w-0 text-sm", notice.read ? "font-medium" : "font-semibold")}>
+                      <span className={cn("min-w-0 text-sm break-words", notice.read ? "font-medium" : "font-semibold")}>
                         {!notice.read && <span className="sr-only">Unread: </span>}
                         {notice.title}
                       </span>

@@ -70,7 +70,7 @@ export const WeekDayList = ({
       <li key={row.key} className="flex items-start gap-2 py-3 pr-2 pl-4">
         <div className="min-w-0 flex-1 space-y-1.5">
           <p className="flex items-baseline gap-2">
-            <span className="truncate text-sm font-medium">
+            <span className="min-w-0 text-sm font-medium break-words">
               {row.memberId === null ? "Open shifts" : personName(row.name)}
               {row.memberId === selfMemberId && <YouMark />}
             </span>

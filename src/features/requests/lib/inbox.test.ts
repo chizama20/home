@@ -18,6 +18,7 @@ import {
   timeOffDecisionText,
   timeOffHeading,
   timeOffLine,
+  clockedInShiftsLead,
 } from "./inbox";
 
 const HOUR = 3_600_000;
@@ -170,5 +171,12 @@ describe("the approve dialog", () => {
     expect(timeOffDecisionText("approve", mine, { ...none, keptShifts: 2 })).toBe(
       "Approved. You're off Dec 24–26. 2 shifts stay assigned to you.",
     );
+  });
+});
+
+describe("clockedInShiftsLead", () => {
+  it("says clocked-in shifts stay assigned", () => {
+    expect(clockedInShiftsLead(1)).toBe("This shift stays assigned (clocked in).");
+    expect(clockedInShiftsLead(2)).toBe("These 2 shifts stay assigned (clocked in).");
   });
 });

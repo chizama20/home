@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ComponentProps, type RefObject } from "react";
-import { ChevronDownIcon, TriangleAlertIcon } from "lucide-react";
+import { ChevronDownIcon, ClockIcon, TriangleAlertIcon } from "lucide-react";
 
 import { FormAlert } from "@/components/form-alert";
 import { Button } from "@/components/ui/button";
@@ -38,7 +38,9 @@ import {
   checkPerson,
   checkShiftForm,
   emptyShiftForm,
+  isPunched,
   OPEN_SHIFT,
+  PUNCHED_SHIFT_TEXT,
   shiftFormFrom,
   toFieldError,
   toShiftArgs,
@@ -188,6 +190,9 @@ const ShiftForm = ({
 }: ShiftFormProps) => {
   const tz = week.timezone;
   const editing = target.mode === "edit" ? target.shift : null;
+  // Clocked in to: person and Delete are locked; times stay editable within
+  // the server's overlap rule (its CONFLICT lands under Start).
+  const punched = isPunched(editing);
   // Everyone active in the org, for the person picker. Loads while the
   // dialog is open (the form only mounts then); capped by the server.
   const { data: activeMembers } = useMembers("active");
@@ -344,10 +349,10 @@ const ShiftForm = ({
         className="w-full"
         value={values.memberId}
         onChange={(e) => set("memberId")(e.target.value)}
-        disabled={isPending}
+        disabled={isPending || punched}
         required
         aria-invalid={messageFor("memberId") !== null}
-        aria-describedby={describedBy("memberId")}
+        aria-describedby={describedBy("memberId", ...(punched ? ["shift-punched"] : []))}
       >
         {values.memberId === "" && (
           <NativeSelectOption value="" disabled>
@@ -415,6 +420,13 @@ const ShiftForm = ({
 
       {error?.field === "form" && <FormAlert>{error.message}</FormAlert>}
 
+      {punched && (
+        <p id="shift-punched" className="flex items-start gap-2 rounded-md bg-muted p-3 text-sm text-foreground">
+          <ClockIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" />
+          {PUNCHED_SHIFT_TEXT}
+        </p>
+      )}
+
       {editing?.needsNewTime && (
         <p className="flex items-start gap-2 rounded-md bg-warning/10 p-3 text-sm text-foreground">
           <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
@@ -430,7 +442,7 @@ const ShiftForm = ({
         </>
       )}
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
         <Field id="shift-startTime" label="Start" error={messageFor("startTime")}>
           <Input
             ref={startRef}
@@ -502,7 +514,7 @@ const ShiftForm = ({
         {moreOpen && (
           <div id="shift-more" className="mt-2 space-y-4">
             {pinned && personField}
-            <div className={cn("grid gap-3", pinned && "grid-cols-2")}>
+            <div className={cn("grid grid-cols-1 gap-3", pinned && "min-[400px]:grid-cols-2")}>
               {pinned && dateField}
               <Field
                 id="shift-endDate"
@@ -563,7 +575,8 @@ const ShiftForm = ({
             variant="destructive"
             size="lg"
             className="h-11 sm:mr-auto"
-            disabled={isPending}
+            disabled={isPending || punched}
+            aria-describedby={punched ? "shift-punched" : undefined}
             onClick={() => setConfirmDelete(true)}
           >
             Delete

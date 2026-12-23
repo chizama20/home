@@ -5,6 +5,7 @@ import { CheckIcon } from "lucide-react";
 
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { WEEK_START_DAYS } from "@/features/shifts/lib/shift-format";
+import { formatShortDate } from "../../../../convex/lib/localTime";
 import { getErrorMessage } from "@/lib/errors";
 import { useSetWeekStartDay } from "../api/use-set-week-start-day";
 import { useCurrentOrg } from "./current-org-provider";
@@ -25,7 +26,15 @@ export const WeekStartSetting = () => {
     setPending(next);
     setStatus(null);
     setWeekStartDay(next)
-      .then(() => setStatus({ tone: "saved", text: `Weeks now start on ${WEEK_START_DAYS[next]}.` }))
+      .then(({ overtimeFrom }) =>
+        setStatus({
+          tone: "saved",
+          text:
+            overtimeFrom === null
+              ? `Weeks now start on ${WEEK_START_DAYS[next]}.`
+              : `Weeks now start on ${WEEK_START_DAYS[next]}. Overtime uses the new week from ${formatShortDate(overtimeFrom)}.`,
+        }),
+      )
       .catch((err: unknown) =>
         setStatus({
           tone: "error",

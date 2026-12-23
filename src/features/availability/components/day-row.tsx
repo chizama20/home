@@ -249,48 +249,53 @@ const HoursRowFields = ({
   return (
     <li className="space-y-1">
       <div className="flex items-end gap-2">
-        <div className="grid min-w-0 flex-1 grid-cols-2 gap-2">
-          <div className="min-w-0 space-y-1.5">
-            <label htmlFor={`${id}-start`} className="text-xs font-medium text-muted-foreground">
-              <span className="sr-only">{spokenName} </span>From
-            </label>
-            <NativeSelect
-              id={`${id}-start`}
-              size="lg"
-              className="w-full"
-              value={row.start}
-              onChange={(e) => onChange({ ...row, start: Number(e.target.value) })}
-              disabled={disabled}
-              aria-invalid={errorId !== null}
-              aria-describedby={describedBy}
-            >
-              {options.map((option) => (
-                <NativeSelectOption key={option.value} value={option.value}>
-                  {option.label}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </div>
-          <div className="min-w-0 space-y-1.5">
-            <label htmlFor={`${id}-end`} className="text-xs font-medium text-muted-foreground">
-              <span className="sr-only">{spokenName} </span>To
-            </label>
-            <NativeSelect
-              id={`${id}-end`}
-              size="lg"
-              className="w-full"
-              value={row.end}
-              onChange={(e) => onChange({ ...row, end: Number(e.target.value) })}
-              disabled={disabled}
-              aria-invalid={errorId !== null}
-              aria-describedby={describedBy}
-            >
-              {options.map((option) => (
-                <NativeSelectOption key={option.value} value={option.value}>
-                  {endOptionLabel(option, row.start)}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
+        {/* From and To sit side by side once there's 16rem for them (each
+            select then shows "11:30 PM" unclipped). Narrower than that (a
+            320px phone, or the Team dialog on a small phone) they stack. */}
+        <div className="@container min-w-0 flex-1">
+          <div className="grid grid-cols-1 gap-2 @3xs:grid-cols-2">
+            <div className="min-w-0 space-y-1.5">
+              <label htmlFor={`${id}-start`} className="text-xs font-medium text-muted-foreground">
+                <span className="sr-only">{spokenName} </span>From
+              </label>
+              <NativeSelect
+                id={`${id}-start`}
+                size="lg"
+                className="w-full"
+                value={row.start}
+                onChange={(e) => onChange({ ...row, start: Number(e.target.value) })}
+                disabled={disabled}
+                aria-invalid={errorId !== null}
+                aria-describedby={describedBy}
+              >
+                {options.map((option) => (
+                  <NativeSelectOption key={option.value} value={option.value}>
+                    {option.label}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </div>
+            <div className="min-w-0 space-y-1.5">
+              <label htmlFor={`${id}-end`} className="text-xs font-medium text-muted-foreground">
+                <span className="sr-only">{spokenName} </span>To
+              </label>
+              <NativeSelect
+                id={`${id}-end`}
+                size="lg"
+                className="w-full"
+                value={row.end}
+                onChange={(e) => onChange({ ...row, end: Number(e.target.value) })}
+                disabled={disabled}
+                aria-invalid={errorId !== null}
+                aria-describedby={describedBy}
+              >
+                {options.map((option) => (
+                  <NativeSelectOption key={option.value} value={option.value}>
+                    {endOptionLabel(option, row.start)}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </div>
           </div>
         </div>
         {onRemove && (

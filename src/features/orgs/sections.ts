@@ -31,6 +31,12 @@ export const SUB_PAGES = {
   availability: { section: "my-shifts", label: "My availability" },
   // The member's own time-off requests (Step 7b).
   "time-off": { section: "my-shifts", label: "Time off" },
+  // Who opened resident records, org-wide (admins, Step 10a).
+  "access-log": { section: "residents", label: "Access log" },
+  // Pay periods approved for payroll (admins, Step 9a).
+  timesheets: { section: "time", label: "Timesheets" },
+  // The pay period (admins, Step 9a).
+  payroll: { section: "settings", label: "Payroll" },
 } as const satisfies Record<string, { section: OrgSection; label: string }>;
 
 export type SubPage = keyof typeof SUB_PAGES;

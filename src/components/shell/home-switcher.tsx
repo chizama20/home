@@ -22,7 +22,7 @@ import { subPagePath } from "@/features/orgs/sections";
 
 // Same box as the switcher's trigger, so the header doesn't move on load.
 export const HomeSwitcherSkeleton = () => (
-  <Skeleton className="h-11 w-32 shrink-0 rounded-lg md:h-8 md:w-40" />
+  <Skeleton className="h-11 w-28 shrink-0 rounded-lg min-[400px]:w-32 md:h-8 md:w-40" />
 );
 
 // Which home the app is showing, like Homebase's location switcher. Hidden
@@ -46,13 +46,13 @@ export const HomeSwitcher = () => {
           <Button
             variant="outline"
             size="lg"
-            className="h-11 max-w-36 min-w-0 sm:max-w-56 md:h-8"
+            className="h-11 max-w-28 min-w-0 min-[400px]:max-w-36 sm:max-w-56 md:h-8"
           />
         }
       >
         <HouseIcon aria-hidden="true" className="hidden sm:block" />
         <span className="sr-only">Current home: </span>
-        <span className="truncate">{currentHome.name}</span>
+        <span className="truncate" title={currentHome.name}>{currentHome.name}</span>
         <ChevronDownIcon aria-hidden="true" className="text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">
@@ -61,7 +61,7 @@ export const HomeSwitcher = () => {
           <DropdownMenuRadioGroup value={currentHome._id} onValueChange={onValueChange}>
             {homes.map((home) => (
               <DropdownMenuRadioItem key={home._id} value={home._id}>
-                <span className="truncate">{home.name}</span>
+                <span className="truncate" title={home.name}>{home.name}</span>
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
