@@ -14,10 +14,12 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCurrentHome } from "@/features/homes/components/current-home-provider";
 import { useCurrentOrg } from "@/features/orgs/components/current-org-provider";
+import type { Agency } from "../../../../convex/lib/agencyPresets";
 import { useNow } from "@/lib/use-now";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { useDocumentActions } from "../api/use-documents";
 import { useDownloadDocument } from "../api/use-resident-file";
+import { useAgencyOptions } from "../api/use-agency-options";
 import { useResidentActions } from "../api/use-resident-actions";
 import { useWeightActions } from "../api/use-weights";
 import { useProfileGrant } from "../api/use-resident-grant";
@@ -29,6 +31,7 @@ import {
   MARITAL_STATUS_LABELS,
 } from "../lib/resident-copy";
 import { addedText, fileFetchError } from "../lib/documents";
+import { fundingAgencyText } from "../lib/funding-agency";
 import type { AdminContact, AdminDocument, FaceSheet, ResidentDetails, StaffDocument } from "../types";
 import { ChecklistPanel } from "./checklist-panel";
 import { DocumentViewer } from "./document-viewer";
@@ -404,6 +407,8 @@ const MissingPrompts = ({
 
 const DetailsPanel = ({ details, onEdit }: { details: ResidentDetails; onEdit?: () => void }) => {
   const extras = details.details;
+  const { data: agencyOptions } = useAgencyOptions();
+  const agencies: Agency[] = agencyOptions?.agencies ?? [];
   const extraRows = [
     { label: "Marital status", value: extras.maritalStatus ? MARITAL_STATUS_LABELS[extras.maritalStatus] : null },
     { label: "Veteran", value: extras.veteran ? "Yes" : null },
@@ -430,6 +435,14 @@ const DetailsPanel = ({ details, onEdit }: { details: ResidentDetails; onEdit?: 
         <dl className="divide-y divide-border text-sm">
           <DetailRow label="MHWIN ID" value={details.mhwinId} />
           <DetailRow label="Service type" value={details.serviceType} />
+          <DetailRow
+            label="Funding agency"
+            value={
+              agencyOptions === undefined
+                ? "Loading…"
+                : fundingAgencyText(agencies, agencyOptions.defaultAgencyKey, details.fundingAgencyKey)
+            }
+          />
           <DetailRow
             label="Insurance"
             value={details.insuranceTypes.length === 0 ? null : details.insuranceTypes.map((t) => INSURANCE_LABELS[t]).join(", ")}

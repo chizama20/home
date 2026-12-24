@@ -412,7 +412,7 @@ describe("POST /resident-files", () => {
     const dnr = await addDocument(t, admin, orgId, residentId, { type: "dnrOrder" });
     const hidden = await addDocument(t, admin, orgId, residentId, { type: "advanceDirective" });
     await t.run(async (ctx) => {
-      await rateLimiter.limit(ctx, "residentFileFetch", { key: staffA.memberId, count: 599 });
+      await rateLimiter.limit(ctx, "residentFileView", { key: staffA.memberId, count: 59 });
     });
     expect((await fetchFile(staffA.client, { orgId, documentId: hidden, disposition: "inline" })).status).toBe(404);
     expect(await t.run(async (ctx) => ctx.db.query("residentAccessLog").take(10))).toHaveLength(0);
@@ -425,7 +425,7 @@ describe("POST /resident-files", () => {
     const { t, staffA, admin, orgId, residentId } = await setup();
     const dnr = await addDocument(t, admin, orgId, residentId, { type: "dnrOrder" });
     await t.run(async (ctx) => {
-      await rateLimiter.limit(ctx, "residentFileFetch", { key: staffA.memberId, count: 599 });
+      await rateLimiter.limit(ctx, "residentFileView", { key: staffA.memberId, count: 59 });
     });
     const download = await fetchFile(staffA.client, { orgId, documentId: dnr, disposition: "attachment" });
     expect(download.status).toBe(404);
@@ -451,13 +451,63 @@ describe("POST /resident-files", () => {
     expect(ok.headers.get("access-control-allow-origin")).toBe(SITE_URL);
   });
 
-  test("past the fetch limit: 429", async () => {
+  // Exhausting a bucket spends `count` tokens directly; the clock is real,
+  // and these rates refill well under one token in a test's run time.
+  async function spend(t: Test, name: "residentFileView" | "residentFileDownload" | "residentFileOrg", key: string, count: number) {
+    await t.run(async (ctx) => {
+      expect((await rateLimiter.limit(ctx, name, { key, count })).ok).toBe(true);
+    });
+  }
+
+  async function accessRowCount(t: Test) {
+    return (await t.run(async (ctx) => ctx.db.query("residentAccessLog").take(100))).length;
+  }
+
+  test("views: 60 pass, the 61st is 429 with no access row", async () => {
     const { t, admin, orgId, residentId, orgA } = await setup();
     const documentId = await addDocument(t, admin, orgId, residentId);
-    await t.run(async (ctx) => {
-      await rateLimiter.limit(ctx, "residentFileFetch", { key: orgA.admin.memberId, count: 600 });
-    });
+    await spend(t, "residentFileView", orgA.admin.memberId, 59);
+    expect((await fetchFile(admin, { orgId, documentId, disposition: "inline" })).status).toBe(200);
+    expect(await accessRowCount(t)).toBe(1);
     expect((await fetchFile(admin, { orgId, documentId, disposition: "inline" })).status).toBe(429);
+    expect(await accessRowCount(t)).toBe(1);
+    // Downloads have their own bucket.
+    expect((await fetchFile(admin, { orgId, documentId, disposition: "attachment" })).status).toBe(200);
+  });
+
+  test("downloads: 20 pass, the 21st is 429 with no access row; views still work", async () => {
+    const { t, admin, orgId, residentId, orgA } = await setup();
+    const documentId = await addDocument(t, admin, orgId, residentId);
+    await spend(t, "residentFileDownload", orgA.admin.memberId, 19);
+    expect((await fetchFile(admin, { orgId, documentId, disposition: "attachment" })).status).toBe(200);
+    expect((await fetchFile(admin, { orgId, documentId, disposition: "attachment" })).status).toBe(429);
+    expect(await accessRowCount(t)).toBe(1);
+    expect((await fetchFile(admin, { orgId, documentId, disposition: "inline" })).status).toBe(200);
+  });
+
+  test("the org backstop: 2000 fetches an org pass, then every member is 429 and spends no member token", async () => {
+    const { t, admin, orgId, residentId, staffA, orgB } = await setup();
+    const documentId = await addDocument(t, admin, orgId, residentId, { type: "dnrOrder" });
+    await spend(t, "residentFileOrg", orgId, 1999);
+    expect((await fetchFile(admin, { orgId, documentId, disposition: "inline" })).status).toBe(200);
+    expect((await fetchFile(staffA.client, { orgId, documentId, disposition: "inline" })).status).toBe(429);
+    expect((await fetchFile(admin, { orgId, documentId, disposition: "attachment" })).status).toBe(429);
+    expect(await accessRowCount(t)).toBe(1);
+    // The refused fetch didn't spend the staff member's own bucket.
+    await t.run(async (ctx) => {
+      expect((await rateLimiter.check(ctx, "residentFileView", { key: staffA.memberId, count: 60 })).ok).toBe(true);
+    });
+    // Another org's backstop is separate.
+    const { residentId: otherResident } = await orgB.admin.client.mutation(api.residents.create, {
+      orgId: orgB.orgId,
+      homeId: orgB.homeId,
+      firstName: "Ann",
+      lastName: "Lee",
+      dob: "1950-02-02",
+      admittedOn: "2025-01-05",
+    });
+    const otherDocument = await addDocument(t, orgB.admin.client, orgB.orgId, otherResident);
+    expect((await fetchFile(orgB.admin.client, { orgId: orgB.orgId, documentId: otherDocument, disposition: "inline" })).status).toBe(200);
   });
 
   test("OPTIONS allows only SITE_URL, with POST", async () => {

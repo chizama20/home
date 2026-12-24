@@ -30,7 +30,8 @@ import { weightFlag } from "../lib/compliance-view";
 import { calendarDate } from "../lib/resident-copy";
 import { poundsText, weightErrors, weightLine } from "../lib/weights";
 import type { ComplianceInputs, ResidentWeight } from "../types";
-import { Field, fieldAria, useSave } from "./form-parts";
+import { Field, fieldAria } from "@/components/form/field";
+import { useSave } from "@/components/form/use-save";
 import { ToneBadge } from "./resident-badges";
 
 interface WeightsSectionProps {

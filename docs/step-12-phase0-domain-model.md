@@ -63,7 +63,7 @@ Step 12 builds on 10a (residents, contacts, the view grant, `IdleGate`) and 10b 
      - the file-time name scan;
      - print data, the monthly log, **Disclosures from incident reports**, the detail-free admin email nudge;
      - the home facility fields (§3.2); `residents.details.sex`.
-   - **UI:** the checklist with countdown chips, Record / Not needed sheets, sign and file, amend, history, the print view rendered from the incident form, "Mark as faxed", the monthly log with Print, Disclosures, the facility fields in the home dialog, Sex on Details.
+   - **UI:** the checklist with countdown chips, Record / Not needed sheets, sign and file, amend, history, the print view rendered from the incident form, "Mark as faxed", the monthly log with Print, Disclosures, the facility fields in the home's own "Facility details" dialog (⋯ menu), Sex on Details.
 4. **12c: Incident settings and attachments.**
    - **backend:**
      - `incidentSettings` mutations (`save`, `applyPreset`, `resetToPreset`, all with `confirmDiffCount`) and `materialize`;
@@ -229,7 +229,7 @@ defineSettingsFeature<V, O>({
 
 ### 3.2 Home facility fields (12b; Step 11 may read them)
 
-These are top-level optional fields on `homes`, **admin-only** (never in the staff projection of `homes.list` / `homes.get`), edited in the home dialog under "Facility details" through `homes.updateFacility({ homeId, ... })` (null clears; audit `changed`, with values only for the boolean and number):
+These are top-level optional fields on `homes`, **admin-only** (never in the staff projection of `homes.list` / `homes.get`), edited in a separate "Facility details" dialog from the home's ⋯ menu (built in F) through `homes.updateFacility({ homeId, ... })` (null clears; audit `changed`, with values only for the boolean and number):
 
 | Field | Type | Notes |
 |---|---|---|

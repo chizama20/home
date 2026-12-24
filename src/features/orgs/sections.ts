@@ -37,6 +37,9 @@ export const SUB_PAGES = {
   timesheets: { section: "time", label: "Timesheets" },
   // The pay period (admins, Step 9a).
   payroll: { section: "settings", label: "Payroll" },
+  // Who funds residents' care, and each agency's rights office (admins,
+  // sub-step F).
+  agencies: { section: "settings", label: "Funding agencies" },
 } as const satisfies Record<string, { section: OrgSection; label: string }>;
 
 export type SubPage = keyof typeof SUB_PAGES;

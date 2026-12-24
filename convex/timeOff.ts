@@ -10,6 +10,7 @@ import { adminMutation, adminQuery, getOwned, orgMutation, orgQuery } from "./li
 import { writeAudit } from "./lib/audit";
 import { coverageGaps } from "./lib/coverage";
 import { appError } from "./lib/errors";
+import { spendMemberLimit, STAFF_REQUEST_LIMIT_MESSAGE } from "./lib/rateLimits";
 import { addLocalDays, localDateString } from "./lib/localTime";
 import { findMemberZone, memberZone } from "./lib/memberZone";
 import { CHANGE_EMAIL_WINDOW_MS } from "./lib/notificationRules";
@@ -169,7 +170,8 @@ async function liveCount(ctx: QueryCtx, memberId: Id<"members">, now: number): P
 // over 60 days, start before today or over a year ahead, already ended),
 // note (too long); CONFLICT when it overlaps the caller's own pending or
 // approved time off ("You've already asked for time off then (Dec
-// 24–26)."), when they hold 20 not-ended requests, or "Add a home first".
+// 24–26)."), when they hold 20 not-ended requests, or "Add a home first";
+// RATE_LIMITED past the shared staffRequest limit (lib/rateLimits.ts).
 export const request = orgMutation({
   args: {
     allDay: v.boolean(),
@@ -181,6 +183,7 @@ export const request = orgMutation({
   },
   returns: v.id("timeOff"),
   handler: async (ctx, args) => {
+    await spendMemberLimit(ctx, "staffRequest", ctx.member._id, STAFF_REQUEST_LIMIT_MESSAGE);
     const note = cleanNote(args.note);
     const timezone = await memberZone(ctx, ctx.member);
     const span = resolveTimeOff(toInput(args), timezone);

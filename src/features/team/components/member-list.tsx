@@ -2,6 +2,7 @@
 
 import { useRef, type ReactNode, type RefCallback } from "react";
 import {
+  BadgeCheckIcon,
   CalendarClockIcon,
   EllipsisIcon,
   HouseIcon,
@@ -34,7 +35,7 @@ import { memberName } from "../lib/member-copy";
 
 const SKELETON_ROWS = 3;
 
-export type MemberActionKind = "role" | "home" | "availability" | "deactivate" | "reactivate";
+export type MemberActionKind = "role" | "home" | "credentials" | "availability" | "deactivate" | "reactivate";
 
 const LAST_ADMIN_HINT = "An organization needs at least one admin";
 
@@ -145,7 +146,10 @@ const MemberRow = ({ member, isSoleAdmin, triggerRef, onAction }: MemberRowProps
         </div>
         {/* One line on phones; the role and home columns from sm up. */}
         <p className="mt-0.5 flex min-w-0 gap-1.5 text-xs sm:contents sm:text-sm">
-          <span className="shrink-0">{ROLE_LABELS[member.role]}</span>
+          <span className="shrink-0">
+            {ROLE_LABELS[member.role]}
+            {member.credentials !== null && <span className="text-muted-foreground"> · {member.credentials}</span>}
+          </span>
           <span aria-hidden="true" className="text-muted-foreground sm:hidden">
             ·
           </span>
@@ -222,6 +226,10 @@ const MemberActions = ({
         <DropdownMenuItem onClick={openDialog("home")}>
           <HouseIcon aria-hidden="true" />
           Set primary home
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={openDialog("credentials")}>
+          <BadgeCheckIcon aria-hidden="true" />
+          Set credentials
         </DropdownMenuItem>
         <DropdownMenuItem onClick={openDialog("availability")}>
           <CalendarClockIcon aria-hidden="true" />

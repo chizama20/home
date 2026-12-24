@@ -12,7 +12,7 @@ import {
 
 import { cn } from "@/lib/utils";
 import { THEME_OPTIONS } from "@/lib/theme";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
     DropdownMenu,
@@ -78,7 +78,6 @@ export const UserButton = ({ variant = "header", links, orgName }: UserButtonPro
                 )}
             >
                 <Avatar className="size-8">
-                    <AvatarImage src={user.image ?? undefined} alt="" referrerPolicy="no-referrer" />
                     <AvatarFallback
                         aria-hidden="true"
                         className={cn(

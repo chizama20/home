@@ -4,14 +4,11 @@ import type { QueryCtx } from "../_generated/server";
 
 type OrgCtx = QueryCtx & { orgId: Id<"orgs"> };
 
-// Credentials (sub-step F): the default signature title (Steps 11/12).
+// Credentials (sub-step F): the signer's title (lib/signatures.ts
+// defaultSignerTitle). DEFAULT_CREDENTIALS is a staff member's title when
+// none is set.
 export const DEFAULT_CREDENTIALS = "DCW";
 export const CREDENTIALS_MAX = 20;
-
-// A member's credentials, "DCW" when unset.
-export function credentialsOf(member: Pick<Doc<"members">, "credentials">): string {
-  return member.credentials ?? DEFAULT_CREDENTIALS;
-}
 
 // The display name of an already-loaded member, or null.
 export async function nameOfMember(ctx: QueryCtx, member: Doc<"members">): Promise<string | null> {

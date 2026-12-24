@@ -3,6 +3,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { adminMutation, getOwned, orgMutation, orgQuery } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { appError } from "./lib/errors";
+import { spendMemberLimit, STAFF_REQUEST_LIMIT_MESSAGE } from "./lib/rateLimits";
 import { createNotifications, type NewNotice } from "./lib/notifications";
 import { applyPunchEdit, correctionSnapshot, findOverlappingPunch, noticeFixDecided } from "./lib/punchEdits";
 import { punchMatches, shiftOf } from "./lib/punches";
@@ -55,7 +56,8 @@ function cleanReason(reason: string | undefined): string | undefined {
 // first", or removed), "Your admin is already checking this one."
 // (reviewNeeded), at the edit cap, already asked about, an overlap, or 20
 // pending; VALIDATION clockInAt / clockOutAt / reason, "Change a time
-// first.", outside the shift.
+// first.", outside the shift; RATE_LIMITED past the shared staffRequest
+// limit (lib/rateLimits.ts).
 export const request = orgMutation({
   args: {
     punchId: v.id("punches"),
@@ -65,6 +67,7 @@ export const request = orgMutation({
   },
   returns: v.object({ correctionId: v.id("punchCorrections") }),
   handler: async (ctx, args) => {
+    await spendMemberLimit(ctx, "staffRequest", ctx.member._id, STAFF_REQUEST_LIMIT_MESSAGE);
     const punch = await getOwned(ctx, "punches", args.punchId);
     if (punch.memberId !== ctx.member._id) throw appError("NOT_FOUND", "Not found");
     if (punch.status === "open") throw appError("CONFLICT", "Clock out first, then ask for a fix.");

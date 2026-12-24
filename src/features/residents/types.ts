@@ -72,6 +72,8 @@ export type DetailsChange = {
   insuranceTypes: InsuranceType[] | null;
   // The identity extras ("More details"); null clears them all.
   details: ResidentDetails["details"] | null;
+  // Sent only when changed: null = the org default, "none" = no CMHSP.
+  fundingAgencyKey?: string | null;
 };
 
 export type ContactInput = {

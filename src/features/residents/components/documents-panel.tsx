@@ -35,7 +35,8 @@ import {
   VOID_REASON_LABELS,
 } from "../lib/documents";
 import type { AdminDocument, DocumentType, VoidReason } from "../types";
-import { Field, MoreOptions } from "./form-parts";
+import { Field } from "@/components/form/field";
+import { MoreOptions } from "@/components/form/more-options";
 
 interface DocumentsPanelProps {
   documents: readonly AdminDocument[];

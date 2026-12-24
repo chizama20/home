@@ -112,21 +112,13 @@ const eslintConfig = defineConfig([
       ],
     },
   },
-  // Allow-list: the access layer itself, plus pre-org, auth and invite-link
-  // entry points (convex/inviteLinks.ts: preview is public and accept runs
-  // before the caller is a member; convex/invites.ts stays wrapper-only).
-  // convex/orgs.ts and convex/platform.ts use a per-line eslint-disable with
-  // its reason instead, so the rest of each file stays restricted.
+  // Allow-list: the access layer itself and Convex Auth's entry point.
+  // Every other file that needs a raw builder (orgs.ts, platform.ts,
+  // users.ts, inviteLinks.ts, residentFiles.ts) uses a per-line
+  // eslint-disable with its reason, so the rest of the file stays
+  // restricted.
   {
-    files: [
-      "convex/lib/access.ts",
-      "convex/users.ts",
-      "convex/auth.ts",
-      "convex/inviteLinks.ts",
-      // Internal only: called by POST /resident-files with the org id from
-      // the HTTP body (it runs requireMember itself) and by the cron.
-      "convex/residentFiles.ts",
-    ],
+    files: ["convex/lib/access.ts", "convex/auth.ts"],
     rules: {
       "no-restricted-imports": "off",
     },

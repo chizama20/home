@@ -16,6 +16,8 @@ import { appError, duplicateResidentError } from "./lib/errors";
 import { checkFundingAgencyKey } from "./lib/agencies";
 import { localDateString } from "./lib/localTime";
 import { nameOfMember } from "./lib/members";
+import { assertNoNotesAfter, assertNoNotesForEnteredInError } from "./lib/notesHome";
+import { spendMemberLimit } from "./lib/rateLimits";
 import { ANNUAL_KINDS, type ResidentComplianceInputs } from "./lib/residentCompliance";
 import { MAX_DOCUMENTS, MAX_STAFF_DOCUMENTS } from "./lib/residentDocumentRules";
 import {
@@ -267,25 +269,34 @@ async function homeName(ctx: OrgCtx, homeId: Id<"homes">, cache: Map<Id<"homes">
 // ---------------------------------------------------------------------------
 // Opening (the view grant, §6)
 
+const OPEN_LIMIT_MESSAGE = "You've opened a lot of records. Wait a few minutes, then try again.";
+
 // Logs opening a home's Residents list or register: once per session per
 // home. Staff: active homes; admins: any home of the org, archived included.
+// Only a call that writes the list row spends a residentOpen token
+// (lib/rateLimits.ts); RATE_LIMITED (retryAfter) when out, with no row.
 export const openList = orgMutation({
   args: { homeId: v.id("homes") },
   returns: v.null(),
   handler: async (ctx, args) => {
     const home = await getListableHome(ctx, args.homeId);
-    if (!(await hasListRow(ctx, home._id))) await logAccess(ctx, { kind: "list", homeId: home._id });
+    if (!(await hasListRow(ctx, home._id))) {
+      await spendMemberLimit(ctx, "residentOpen", ctx.member._id, OPEN_LIMIT_MESSAGE);
+      await logAccess(ctx, { kind: "list", homeId: home._id });
+    }
     return null;
   },
 });
 
 // Logs opening a profile, on every call. Staff: current residents of active
-// homes only (else NOT_FOUND).
+// homes only (else NOT_FOUND). Spends a residentOpen token before the
+// access row; RATE_LIMITED (retryAfter) when out, with no row written.
 export const openProfile = orgMutation({
   args: { residentId: v.id("residents") },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { resident } = await getVisibleResident(ctx, args.residentId);
+    await spendMemberLimit(ctx, "residentOpen", ctx.member._id, OPEN_LIMIT_MESSAGE);
     await logAccess(ctx, { kind: "profile", homeId: resident.homeId, residentId: resident._id });
     return null;
   },
@@ -802,6 +813,7 @@ export const moveOut = adminMutation({
         previousStays: [],
       }),
     );
+    await assertNoNotesAfter(ctx, resident._id, args.dischargedOn);
     const dischargeTo =
       args.dischargeTo === undefined
         ? undefined
@@ -939,6 +951,7 @@ export const markEnteredInError = adminMutation({
     if (stays.length !== 1 || document !== null || weight !== null) {
       throw appError("CONFLICT", "This resident has records. Move them out instead.");
     }
+    await assertNoNotesForEnteredInError(ctx, resident._id);
     const [stay] = stays;
     // Closed on its admission date with no discharge kind on purpose: nobody
     // moved out; the record was never real. The register hides it.

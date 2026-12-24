@@ -12,9 +12,12 @@ const scriptProps = {
   type: typeof window === "undefined" ? "text/javascript" : "text/plain",
 };
 
-export function ThemeProvider({ children }: { children: ReactNode }) {
+// `nonce` comes from the root layout (src/proxy.ts sets it with the CSP) so
+// the strict script-src lets the theme script run.
+export function ThemeProvider({ children, nonce }: { children: ReactNode; nonce?: string }) {
   return (
     <NextThemesProvider
+      nonce={nonce}
       attribute="class"
       defaultTheme="light"
       enableSystem

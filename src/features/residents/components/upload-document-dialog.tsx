@@ -26,7 +26,10 @@ import {
   fileSize,
 } from "../lib/documents";
 import type { AdminDocument, DocumentType, NewDocument } from "../types";
-import { CheckboxField, Field, fieldAria, MoreOptions, useSave } from "./form-parts";
+import { CheckboxField } from "@/components/form/checkbox-field";
+import { Field, fieldAria } from "@/components/form/field";
+import { MoreOptions } from "@/components/form/more-options";
+import { useSave } from "@/components/form/use-save";
 
 const ACCEPT = "application/pdf,image/jpeg,image/png";
 

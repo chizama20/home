@@ -25,6 +25,8 @@ export type AppErrorField =
   | "address"
   | "note"
   | "email"
+  // A new password (sign-up, reset; convex/auth.ts).
+  | "password"
   | "firstName"
   | "primaryHomeId"
   // Shift form (Step 6a) and the org's week start setting.
@@ -99,7 +101,24 @@ export type AppErrorField =
   | "licenseNumber"
   | "licensedCapacity"
   | "licenseeName"
-  | "localPolicePhone";
+  | "localPolicePhone"
+  // Daily notes set-up (Step 11a): the plan wizard and Settings → Daily
+  // notes. "warnings": a "Save anyway" CONFLICT (data in
+  // AppErrorData.warnings).
+  | "form"
+  | "program"
+  | "crspName"
+  | "scCmName"
+  | "goals"
+  | "authorized"
+  | "objectives"
+  | "effectiveFrom"
+  | "warnings"
+  | "shiftLayouts"
+  | "awayReasons"
+  | "staffEditHours"
+  | "staffReadDays"
+  | "staffBackdateDays";
 
 export type AppErrorData = {
   code: AppErrorCode;
@@ -111,7 +130,23 @@ export type AppErrorData = {
   // CONFLICT with field "duplicate" only (residents.create): the matching
   // record, never its name or other resident data (§10).
   duplicate?: DuplicateResident;
+  // CONFLICT with field "warnings" only: what to confirm before "Save
+  // anyway". Kinds only, never a resident's id or name.
+  warnings?: NoteWarning[];
 };
+
+// servicePlans.create's soft warnings (Step 11a; 11b adds the entry ones).
+export type NoteWarning = { kind: "payer_mismatch" } | { kind: "not_specialized" };
+
+// A "Save anyway" CONFLICT: the caller re-sends with `acknowledge`.
+export function warningsError(warnings: NoteWarning[]): ConvexError<AppErrorData> {
+  return new ConvexError({
+    code: "CONFLICT",
+    message: "Check the warnings, then save anyway.",
+    field: "warnings",
+    warnings,
+  });
+}
 
 export type DuplicateResident = {
   residentId: string;

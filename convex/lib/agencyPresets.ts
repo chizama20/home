@@ -7,7 +7,9 @@
 // layer. Settings hold no PHI: names, office numbers and booleans only.
 import { isValidEmail } from "./emailAddress";
 import { PHONE_PATTERN } from "./residentRules";
-import type { Preset } from "./settings";
+import { isIncidentFormKey } from "./incidentForms";
+import { NOTE_FORMS } from "./noteForms";
+import type { Preset } from "./settingsCore";
 
 export type AgencyOrr = { phone?: string; fax?: string; email?: string; hours?: string };
 
@@ -49,8 +51,6 @@ export const AGENCY_HOURS_MAX = 60;
 
 // An org's own agency: "a_" plus 8 base32 characters.
 export const CUSTOM_AGENCY_KEY = /^a_[a-z2-7]{8}$/;
-// A printed form reference.
-export const FORM_KEY = /^[a-z][a-z0-9_]{0,39}@[1-9][0-9]*$/;
 
 // A new custom agency key (the UI calls it when adding one).
 export function newAgencyKey(): string {
@@ -124,7 +124,8 @@ export type AgencyField =
 
 // One resolved agency's problem, or null. Fixed-text messages.
 export function agencyProblem(agency: Agency): { field?: AgencyField; message: string } | null {
-  const text = (value: string | undefined, max: number) => value === undefined || value.trim().length <= max;
+  // Raw lengths: what is stored is what was checked.
+  const text = (value: string | undefined, max: number) => value === undefined || value.length <= max;
   if (agency.name.trim() === "" || !text(agency.name, AGENCY_NAME_MAX)) {
     return { field: "agencyName", message: `Enter a name of ${AGENCY_NAME_MAX} characters or fewer` };
   }
@@ -145,8 +146,12 @@ export function agencyProblem(agency: Agency): { field?: AgencyField; message: s
   if (!text(agency.orr?.hours, AGENCY_HOURS_MAX)) {
     return { field: "orrHours", message: `Keep it to ${AGENCY_HOURS_MAX} characters or fewer` };
   }
-  for (const formKey of [agency.incidentFormKey, agency.noteFormKey]) {
-    if (formKey !== undefined && !FORM_KEY.test(formKey)) return { message: "That form doesn't exist" };
+  // Forms are code constants: only a published key@version is accepted.
+  if (agency.incidentFormKey !== undefined && !isIncidentFormKey(agency.incidentFormKey)) {
+    return { message: "That form doesn't exist" };
+  }
+  if (agency.noteFormKey !== undefined && !Object.hasOwn(NOTE_FORMS, agency.noteFormKey)) {
+    return { message: "That form doesn't exist" };
   }
   return null;
 }

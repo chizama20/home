@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import type { Agency } from "../../../../convex/lib/agencyPresets";
 import { getErrorField } from "@/lib/errors";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -28,8 +29,13 @@ import {
   RELIGIOUS_PREFERENCE_MAX,
   SHORT_TEXT_MAX,
 } from "../lib/resident-copy";
+import { useAgencyOptions } from "../api/use-agency-options";
+import { agencyChoices, defaultChoiceLabel, NO_AGENCY } from "../lib/funding-agency";
 import type { DetailsChange, InsuranceType, ResidentDetails, ServiceType } from "../types";
-import { CheckboxField, Field, fieldAria, MoreOptions, useSave } from "./form-parts";
+import { CheckboxField } from "@/components/form/checkbox-field";
+import { Field, fieldAria } from "@/components/form/field";
+import { MoreOptions } from "@/components/form/more-options";
+import { useSave } from "@/components/form/use-save";
 
 type Extras = ResidentDetails["details"];
 type MaritalStatus = NonNullable<Extras["maritalStatus"]>;
@@ -48,7 +54,7 @@ interface EditDetailsDialogProps {
   onSave: (change: DetailsChange) => Promise<void>;
 }
 
-const FIELDS = ["mhwinId", "insuranceTypes", "genderIdentity", "religiousPreference", "formerAddress", "funeralArrangements"] as const;
+const FIELDS = ["mhwinId", "fundingAgencyKey", "insuranceTypes", "genderIdentity", "religiousPreference", "formerAddress", "funeralArrangements"] as const;
 
 // Admins only: the identifiers staff never see. Insurance is the type
 // only, never a member ID.
@@ -68,6 +74,10 @@ const EditDetailsForm = ({ details, onSave, onDone }: Pick<EditDetailsDialogProp
   const [mhwinId, setMhwinId] = useState(details.mhwinId ?? "");
   const [serviceType, setServiceType] = useState<ServiceType | "">(details.serviceType ?? "");
   const [insurance, setInsurance] = useState<InsuranceType[]>(details.insuranceTypes);
+  // "" = the org default.
+  const [agencyKey, setAgencyKey] = useState(details.fundingAgencyKey ?? "");
+  const { data: agencyOptions } = useAgencyOptions();
+  const agencies: Agency[] = agencyOptions?.agencies ?? [];
   const extras = details.details;
   const [marital, setMarital] = useState<MaritalStatus | "">(extras.maritalStatus ?? "");
   const [veteran, setVeteran] = useState(extras.veteran ?? false);
@@ -83,6 +93,8 @@ const EditDetailsForm = ({ details, onSave, onDone }: Pick<EditDetailsDialogProp
   const localMhwin = /^[A-Za-z0-9-]*$/.test(mhwinId.trim()) ? undefined : "Use letters, numbers and hyphens";
   const mhwinError = (checked ? localMhwin : undefined) ?? save.fieldError("mhwinId");
   const insuranceError = save.fieldError("insuranceTypes");
+  const agencyError = save.fieldError("fundingAgencyKey");
+  const agencyChanged = agencyKey !== (details.fundingAgencyKey ?? "");
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -106,6 +118,7 @@ const EditDetailsForm = ({ details, onSave, onDone }: Pick<EditDetailsDialogProp
           serviceType: serviceType || null,
           insuranceTypes: insurance.length === 0 ? null : insurance,
           details: Object.keys(next).length === 0 ? null : next,
+          ...(agencyChanged ? { fundingAgencyKey: agencyKey === "" ? null : agencyKey } : {}),
         }),
       onDone,
       (err) => {
@@ -149,6 +162,30 @@ const EditDetailsForm = ({ details, onSave, onDone }: Pick<EditDetailsDialogProp
           </NativeSelect>
         </Field>
       </div>
+      <Field id="details-fundingAgency" label="Funding agency" hint="Decides the rights office and forms used for this resident." error={agencyError}>
+        <NativeSelect
+          id="details-fundingAgency"
+          className="h-11 w-full"
+          value={agencyOptions === undefined ? "" : agencyKey}
+          onChange={(e) => {
+            save.clear();
+            setAgencyKey(e.target.value);
+          }}
+          disabled={save.pending || agencyOptions === undefined}
+          autoComplete="off"
+          {...fieldAria("details-fundingAgency", agencyError, true)}
+        >
+          <NativeSelectOption value="">
+            {agencyOptions === undefined ? "Loading agencies…" : defaultChoiceLabel(agencies, agencyOptions.defaultAgencyKey)}
+          </NativeSelectOption>
+          {agencyChoices(agencies, details.fundingAgencyKey).map((agency) => (
+            <NativeSelectOption key={agency.key} value={agency.key}>
+              {agency.hidden ? `${agency.shortName} (hidden)` : agency.shortName}
+            </NativeSelectOption>
+          ))}
+          <NativeSelectOption value={NO_AGENCY}>None (no community mental health funding)</NativeSelectOption>
+        </NativeSelect>
+      </Field>
       <fieldset className="space-y-1" aria-describedby={insuranceError ? "details-insurance-error" : undefined}>
         <legend className="text-sm font-medium">
           Insurance <span className="font-normal text-muted-foreground">(optional)</span>

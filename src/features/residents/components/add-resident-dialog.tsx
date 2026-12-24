@@ -24,7 +24,10 @@ import {
   ROOM_MAX,
 } from "../lib/resident-copy";
 import type { NewResident, ServiceType } from "../types";
-import { CheckboxField, Field, fieldAria, MoreOptions, useSave } from "./form-parts";
+import { CheckboxField } from "@/components/form/checkbox-field";
+import { Field, fieldAria } from "@/components/form/field";
+import { MoreOptions } from "@/components/form/more-options";
+import { useSave } from "@/components/form/use-save";
 
 
 interface AddResidentDialogProps {

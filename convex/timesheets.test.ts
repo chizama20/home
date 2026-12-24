@@ -15,7 +15,7 @@ import {
   auditRows,
   expectCode,
   expectError,
-  newTest,
+  newTestWithComponents,
   seed,
   type SeededMember,
   type Test,
@@ -44,7 +44,7 @@ function at(date: string, time: string): number {
   return zonedWallToUtc(date, time, TZ);
 }
 
-async function setup(t: Test = newTest()) {
+async function setup(t: Test = newTestWithComponents()) {
   const { orgA, orgB, staffA } = await seed(t);
   const orgId = orgA.orgId;
   const bea = await addStaff(t, orgId, "Bea");

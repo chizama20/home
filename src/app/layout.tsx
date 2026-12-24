@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { Plus_Jakarta_Sans, Geist_Mono } from "next/font/google";
 import { ConvexClientProvider } from "@/components/convex-client-provider"
 import { ThemeProvider } from "@/components/theme-provider";
@@ -21,7 +22,9 @@ export const metadata: Metadata = {
   description: "Scheduling, time clock and team management for group homes.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  // Set by src/proxy.ts with the CSP; next-themes' blocking script needs it.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <ConvexAuthNextjsServerProvider>
       <html
@@ -30,7 +33,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         suppressHydrationWarning
       >
         <body className="min-h-full flex flex-col" suppressHydrationWarning>
-          <ThemeProvider>
+          <ThemeProvider nonce={nonce}>
             <ConvexClientProvider>
               {children}
             </ConvexClientProvider>

@@ -29,7 +29,10 @@ import { getErrorMessage } from "@/lib/errors";
 import { localDateString } from "../../../../convex/lib/localTime";
 import { calendarDate, DISCHARGE_REASON_LABELS, moveDateError, SHORT_TEXT_MAX } from "../lib/resident-copy";
 import type { DischargeReason, MoveBackIn, MoveOut, MoveToHome } from "../types";
-import { CheckboxField, Field, fieldAria, MoreOptions, useSave } from "./form-parts";
+import { CheckboxField } from "@/components/form/checkbox-field";
+import { Field, fieldAria } from "@/components/form/field";
+import { MoreOptions } from "@/components/form/more-options";
+import { useSave } from "@/components/form/use-save";
 
 // The three ways a resident leaves a home's list: Move out, Move to
 // another home, and (for a record added by mistake) Entered in error.

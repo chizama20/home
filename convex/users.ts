@@ -1,7 +1,13 @@
 import { getAuthSessionId, getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
-import { internalQuery, query } from "./_generated/server";
+import { internal } from "./_generated/api";
+// Raw builders: current and sessionStartedAt are about the signed-in user
+// (no org), and auditDuplicateEmails and clearStoredImages are internal,
+// cross-org one-offs run from the dashboard, so the org wrappers can't
+// apply.
+// eslint-disable-next-line no-restricted-imports
+import { internalMutation, internalQuery, query } from "./_generated/server";
 import { normalizeEmail } from "./lib/emailAddress";
 import { memberRoleValidator, memberStatusValidator } from "./lib/validators";
 
@@ -18,7 +24,6 @@ export const current = query({
       firstName: v.union(v.string(), v.null()),
       lastName: v.union(v.string(), v.null()),
       email: v.union(v.string(), v.null()),
-      image: v.union(v.string(), v.null()),
       // The invite page needs it: only a verified email can accept.
       emailVerified: v.boolean(),
     })
@@ -40,7 +45,6 @@ export const current = query({
       firstName: user.firstName ?? null,
       lastName: user.lastName ?? null,
       email: user.email ?? null,
-      image: user.image ?? null,
       emailVerified: user.emailVerificationTime !== undefined,
     };
   },
@@ -165,5 +169,29 @@ export const auditDuplicateEmails = internalQuery({
       duplicateGroups,
       nonNormalized: await Promise.all(nonNormalizedUsers.map(describe)),
     };
+  },
+});
+
+const CLEAR_IMAGES_BATCH = 200;
+
+// One-off (Step 10c): removes the Google profile picture URL that sign-in
+// used to store on users.image. Google sign-in no longer stores it and
+// nothing reads it. Pages through users in creation order, CLEAR_IMAGES_BATCH
+// per run, scheduling itself for the rest. Safe to re-run. Run from the
+// dashboard with no arguments.
+export const clearStoredImages = internalMutation({
+  args: { cursor: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const page = await ctx.db
+      .query("users")
+      .paginate({ numItems: CLEAR_IMAGES_BATCH, cursor: args.cursor ?? null });
+    for (const user of page.page) {
+      if (user.image !== undefined) await ctx.db.patch("users", user._id, { image: undefined });
+    }
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.users.clearStoredImages, { cursor: page.continueCursor });
+    }
+    return null;
   },
 });

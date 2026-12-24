@@ -163,6 +163,21 @@ async function allowSend(
   throw rateLimitedError(message, retryAfter);
 }
 
+// The sign-in action contexts of reset and resend code requests, marked by
+// convex/auth.ts after it spends authResetGlobal for them. Convex Auth hands
+// the same ctx object from the provider's authorize down to
+// sendVerificationRequest (handleCredentials -> Password.authorize ->
+// signInViaProvider -> signInImpl -> handleEmailAndPhoneProvider in
+// @convex-dev/auth 0.0.100), so the send can tell them apart from sign-up
+// and unverified sign-in sends. If a library change breaks that, an
+// unmarked send spends authEmailGlobal too: limited twice, never unlimited.
+// A WeakSet, so a finished action's ctx is never kept alive.
+const codeRequestContexts = new WeakSet<ActionCtx>();
+
+export function markCodeRequest(ctx: ActionCtx): void {
+  codeRequestContexts.add(ctx);
+}
+
 // Sends a verification or reset code. Called from the Convex Auth email
 // providers' sendVerificationRequest, which receives the action ctx as an
 // undocumented second argument in v1 (research §4.4; signIn.ts:154-172 in
@@ -181,10 +196,12 @@ export async function sendAuthCodeEmail(
   // Read before the limiter so a bad setting doesn't spend the user's quota.
   const testMode = resendTestMode();
 
-  // Per email first, then the global cap (lib/rateLimits.ts).
+  // Per email first, then the global cap (lib/rateLimits.ts). Reset and
+  // resend requests already spent authResetGlobal instead.
   const allowed =
     (await allowSend(ctx, purpose, "authEmail", to, PER_EMAIL_LIMIT_MESSAGE)) &&
-    (await allowSend(ctx, purpose, "authEmailGlobal", undefined, GLOBAL_LIMIT_MESSAGE));
+    (codeRequestContexts.has(ctx) ||
+      (await allowSend(ctx, purpose, "authEmailGlobal", undefined, GLOBAL_LIMIT_MESSAGE)));
   if (!allowed) return;
 
   const delivery = deliveryFor(to, testMode);

@@ -431,8 +431,8 @@ describe("authEmail limit (10 code emails per hour per email)", () => {
   });
 });
 
-describe("authEmailGlobal limit (100 code emails per hour in total)", () => {
-  test("once spent, verification sends are RATE_LIMITED and resets send nothing", async () => {
+describe("authEmailGlobal limit (100 sign-up and unverified sign-in emails per hour in total)", () => {
+  test("once spent, verification sends are RATE_LIMITED; resets and resends use their own cap", async () => {
     const t = newTestWithComponents();
     await signUp(t, "ivy@example.com"); // global send 1
     await t.run(async (ctx) => {
@@ -449,13 +449,170 @@ describe("authEmailGlobal limit (100 code emails per hour in total)", () => {
     );
     expect(verifyRefused).toBe(1);
 
+    // authResetGlobal pays for these, so they still go out.
     const resetRefused = await countWarnings(
       "Password reset code not sent: authEmailGlobal rate limit",
       async () => {
         expect(await password(t, { flow: "reset", email: "ivy@example.com" })).toEqual({ tokens: null });
+        await password(t, { flow: "email-verification", email: "ivy@example.com" });
       },
     );
-    expect(resetRefused).toBe(1);
+    expect(resetRefused).toBe(0);
+    expect(await codeRow(t, (await passwordAccount(t, "ivy@example.com"))!._id)).not.toBeNull();
+  });
+});
+
+describe("authResetGlobal limit (100 reset and resend requests per hour in total)", () => {
+  test("the 101st reset sends nothing but answers like a sent code; a resend is RATE_LIMITED; sign-up still works", async () => {
+    const t = newTestWithComponents();
+    await signUp(t, "jo@example.com");
+    await t.run(async (ctx) => {
+      const { ok } = await rateLimiter.limit(ctx, "authResetGlobal", { count: 99 });
+      expect(ok).toBe(true);
+    });
+    expect(await password(t, { flow: "reset", email: "jo@example.com" })).toEqual({ tokens: null }); // 100th
+    const { row: known } = await setKnownCode(t, "jo@example.com", "56565656");
+    const row = await t.run(async (ctx) => ctx.db.get(known._id));
+
+    const refused = await countWarnings(
+      "Password reset code not sent: authResetGlobal rate limit",
+      async () => {
+        expect(await password(t, { flow: "reset", email: "jo@example.com" })).toEqual({ tokens: null });
+      },
+    );
+    expect(refused).toBe(1);
+    await expectRateLimited(password(t, { flow: "email-verification", email: "jo@example.com" }));
+    // Neither refused request replaced the outstanding code.
+    expect(await t.run(async (ctx) => ctx.db.get(known._id))).toEqual(row);
+
+    // A sign-up doesn't draw on this cap.
+    expect((await signUp(t, "kim@example.com")).tokens).toBeNull();
+    expect(await passwordAccount(t, "kim@example.com")).not.toBeNull();
+  });
+
+  test("resets and resends never spend authEmailGlobal", async () => {
+    const t = newTestWithComponents();
+    await signUp(t, "lu@example.com"); // authEmailGlobal 1
+    await password(t, { flow: "reset", email: "lu@example.com" });
+    await password(t, { flow: "email-verification", email: "lu@example.com" });
+    await t.run(async (ctx) => {
+      expect((await rateLimiter.check(ctx, "authEmailGlobal", { count: 99 })).ok).toBe(true);
+      expect((await rateLimiter.check(ctx, "authEmailGlobal", { count: 100 })).ok).toBe(false);
+      expect((await rateLimiter.check(ctx, "authResetGlobal", { count: 98 })).ok).toBe(true);
+      expect((await rateLimiter.check(ctx, "authResetGlobal", { count: 99 })).ok).toBe(false);
+    });
+  });
+});
+
+async function sha1Upper(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+
+type RangeCall = { url: string; padding: string | null };
+
+// Stubs fetch so HIBP's range API answers with `lines` (one "SUFFIX:COUNT"
+// per line) and records each call. Anything else is refused, as in
+// beforeEach.
+function stubRange(lines: (hash: string) => string[]): RangeCall[] {
+  const calls: RangeCall[] = [];
+  vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (!url.startsWith("https://api.pwnedpasswords.com/range/")) throw new Error("network disabled in tests");
+    calls.push({ url, padding: new Headers(init?.headers).get("Add-Padding") });
+    return new Response(lines(url.slice(-5)).join("\r\n"), { status: 200 });
+  });
+  return calls;
+}
+
+describe("new-password checks (breached passwords, email local part)", () => {
+  test("a breached password is refused at sign-up; only a 5-character prefix is sent, with padding", async () => {
+    const t = newTestWithComponents();
+    const hash = await sha1Upper(PASSWORD);
+    const calls = stubRange(() => ["0000000000000000000000000000000000A:0", `${hash.slice(5)}:42`]);
+    await expectError(signUp(t, "max@example.com"), "VALIDATION", "password");
+    expect(await passwordAccount(t, "max@example.com")).toBeNull();
+    expect(calls).toEqual([{ url: `https://api.pwnedpasswords.com/range/${hash.slice(0, 5)}`, padding: "true" }]);
+  });
+
+  test("a padding row (count 0) and other suffixes don't count", async () => {
+    const t = newTestWithComponents();
+    const hash = await sha1Upper(PASSWORD);
+    stubRange(() => [`${hash.slice(5)}:0`, "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:9"]);
+    expect((await signUp(t, "ned@example.com")).tokens).toBeNull();
+    expect(await passwordAccount(t, "ned@example.com")).not.toBeNull();
+  });
+
+  test("fails open: a network error or an HTTP error lets the sign-up through with a warning", async () => {
+    const t = newTestWithComponents();
+    // beforeEach's fetch rejects every call.
+    const offline = await countWarnings("Breached-password check skipped: Error", async () => {
+      expect((await signUp(t, "oli@example.com")).tokens).toBeNull();
+    });
+    expect(offline).toBe(1);
+    vi.stubGlobal("fetch", async () => new Response("", { status: 503 }));
+    const down = await countWarnings("Breached-password check skipped: HTTP 503", async () => {
+      expect((await signUp(t, "pia@example.com")).tokens).toBeNull();
+    });
+    expect(down).toBe(1);
+    expect(await passwordAccount(t, "pia@example.com")).not.toBeNull();
+  });
+
+  test("fails open after the timeout", async () => {
+    const t = newTestWithComponents();
+    let called = false;
+    vi.stubGlobal("fetch", (_input: unknown, init?: RequestInit) => {
+      called = true;
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      });
+    });
+    const warnings = await countWarnings("Breached-password check skipped: AbortError", async () => {
+      const result = signUp(t, "quin@example.com");
+      // Hangs until the 2-second timer aborts it.
+      await vi.waitFor(() => expect(called).toBe(true));
+      await vi.advanceTimersByTimeAsync(2000);
+      expect((await result).tokens).toBeNull();
+    });
+    expect(warnings).toBe(1);
+  });
+
+  test("a breached new password is refused at reset-verification and the code isn't used up", async () => {
+    const t = newTestWithComponents();
+    await signUp(t, "ray@example.com");
+    await password(t, { flow: "reset", email: "ray@example.com" });
+    const { row } = await setKnownCode(t, "ray@example.com", "90909090");
+    const hash = await sha1Upper(NEW_PASSWORD);
+    stubRange(() => [`${hash.slice(5)}:3`]);
+    await expectError(
+      password(t, { flow: "reset-verification", email: "ray@example.com", code: "90909090", newPassword: NEW_PASSWORD }),
+      "VALIDATION",
+      "password",
+    );
+    expect(await t.run(async (ctx) => ctx.db.get(row._id))).not.toBeNull();
+  });
+
+  test("sign-in, reset requests and too-weak passwords never call HIBP", async () => {
+    const t = newTestWithComponents();
+    await signUp(t, "sam@example.com");
+    const calls = stubRange(() => []);
+    await password(t, { flow: "signIn", email: "sam@example.com", password: PASSWORD });
+    await password(t, { flow: "reset", email: "sam@example.com" });
+    // The composition rules answer first, with their own message.
+    await expectError(
+      password(t, { flow: "signUp", email: "tia@example.com", password: "short", firstName: "T", lastName: "A" }),
+      "VALIDATION",
+      "password",
+    );
+    expect(calls).toEqual([]);
+  });
+
+  test("a password containing the email's local part (4+ characters) is refused, any case", async () => {
+    const t = newTestWithComponents();
+    await expectError(signUp(t, "PASSW0RD@example.com"), "VALIDATION", "password");
+    expect(await passwordAccount(t, "passw0rd@example.com")).toBeNull();
+    // Shorter local parts don't count ("pas" is inside "Passw0rdOne").
+    expect((await signUp(t, "pas@example.com")).tokens).toBeNull();
   });
 });
 
@@ -485,6 +642,10 @@ describe("Google profile", () => {
       email: "pat@example.com",
       emailVerified: true,
     });
+  });
+
+  test("the profile picture is never stored", () => {
+    expect(googleProfileToUser({ ...base, picture: "https://example.com/pat.jpg" })).not.toHaveProperty("image");
   });
 
   // The OAuth callback calls profile() before it stores anything

@@ -11,7 +11,8 @@ import { writeAudit } from "./lib/audit";
 import { normalizeEmail } from "./lib/emailAddress";
 import { appError } from "./lib/errors";
 import { revokeInvite } from "./lib/invites";
-import { CREDENTIALS_MAX, credentialsOf } from "./lib/members";
+import { CREDENTIALS_MAX } from "./lib/members";
+import { defaultSignerTitle } from "./lib/signatures";
 import { flagMissedClockOut, openPunchOf } from "./lib/punches";
 import { openUpcomingShiftsOf } from "./lib/shifts";
 import { cancelPendingRequestsOf } from "./lib/shiftRequests";
@@ -95,8 +96,11 @@ export const list = adminQuery({
         ),
         // The caller's own row, so the UI can label "You".
         isSelf: v.boolean(),
-        // Their title, "DCW" unless an admin set one (sub-step F).
-        credentials: v.string(),
+        // What an admin set (null = none).
+        credentials: v.union(v.string(), v.null()),
+        // Their title on signatures: credentials, else "DCW" (staff) or
+        // "Administrator" (admins). lib/signatures.ts defaultSignerTitle.
+        signerTitle: v.string(),
       }),
     ),
     truncated: v.boolean(),
@@ -136,7 +140,8 @@ export const list = adminQuery({
             ? null
             : { _id: home._id, name: home.name, archived: home.archivedAt !== undefined },
         isSelf: member._id === ctx.member._id,
-        credentials: credentialsOf(member),
+        credentials: member.credentials ?? null,
+        signerTitle: defaultSignerTitle(member),
       });
     }
     result.sort((a, b) => (a.name ?? a.email ?? "").localeCompare(b.name ?? b.email ?? ""));
@@ -174,7 +179,8 @@ export const setRole = adminMutation({
 });
 
 // Sets a member's credentials (their default signature title, ≤ 20, e.g.
-// "DCW", "RN"); null or blank resets to "DCW". Admin only; any status. No
+// "DCW", "RN"); null or blank resets to the role default (DCW or
+// Administrator). Admin only; any status. No
 // change → no write. Audit names the field, not the value.
 export const setCredentials = adminMutation({
   args: { memberId: v.id("members"), credentials: v.union(v.string(), v.null()) },

@@ -328,7 +328,9 @@ export const sendEmails = internalMutation({
         else if (email.kind === "missedClockOut") await sendPunchEmail(ctx, email);
         else await sendScheduleEmail(ctx, email);
       } catch (error) {
-        console.error(`Schedule email for notification ${notificationId} failed`, error);
+        // The error's name only: its message or data can carry the address.
+        const name = error instanceof Error ? error.name : "unknown";
+        console.error(`Schedule email for notification ${notificationId} failed: ${name}`);
       }
     }
     if (rest.length > 0) {

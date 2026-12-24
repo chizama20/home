@@ -5,12 +5,13 @@ import {
   type AppErrorData,
   type AppErrorField,
   type DuplicateResident,
+  type NoteWarning,
 } from "../../convex/lib/errors";
 
 // Turns any thrown error into text that is safe and useful to show a person.
-// Shared by every feature: org functions throw ConvexError({ code, message,
-// field? }) (PLAN.md §5), while convex/auth.ts still throws
-// ConvexError("plain string").
+// Shared by every feature: server code throws ConvexError({ code, message,
+// field? }) (PLAN.md §5); a plain-string ConvexError still shows its
+// text as is.
 
 const GENERIC_MESSAGE = "Something went wrong. Try again.";
 
@@ -46,6 +47,7 @@ const ERROR_FIELDS: Record<AppErrorField, true> = {
   address: true,
   note: true,
   email: true,
+  password: true,
   firstName: true,
   primaryHomeId: true,
   homeId: true,
@@ -106,6 +108,20 @@ const ERROR_FIELDS: Record<AppErrorField, true> = {
   licensedCapacity: true,
   licenseeName: true,
   localPolicePhone: true,
+  form: true,
+  program: true,
+  crspName: true,
+  scCmName: true,
+  goals: true,
+  authorized: true,
+  objectives: true,
+  effectiveFrom: true,
+  warnings: true,
+  shiftLayouts: true,
+  awayReasons: true,
+  staffEditHours: true,
+  staffReadDays: true,
+  staffBackdateDays: true,
 };
 
 function isErrorCode(value: unknown): value is AppErrorCode {
@@ -193,4 +209,20 @@ export function getDuplicateResident(err: unknown): DuplicateResident | null {
   if (typeof residentId !== "string" || typeof homeName !== "string") return null;
   if (status !== "current" && status !== "moved_out") return null;
   return { residentId, status, homeName };
+}
+
+const NOTE_WARNING_KINDS: ReadonlySet<NoteWarning["kind"]> = new Set(["payer_mismatch", "not_specialized"]);
+
+// The warnings behind a "Save anyway" CONFLICT (field "warnings"), or null.
+// Unknown kinds are dropped.
+export function getNoteWarnings(err: unknown): NoteWarning[] | null {
+  if (getAppError(err)?.field !== "warnings" || !(err instanceof ConvexError)) return null;
+  const warnings = (err.data as { warnings?: unknown }).warnings;
+  if (!Array.isArray(warnings)) return null;
+  return warnings.flatMap((warning: unknown) => {
+    const kind = (warning as { kind?: unknown } | null)?.kind;
+    return typeof kind === "string" && NOTE_WARNING_KINDS.has(kind as NoteWarning["kind"])
+      ? [{ kind: kind as NoteWarning["kind"] }]
+      : [];
+  });
 }

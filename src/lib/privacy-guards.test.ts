@@ -5,7 +5,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { ESLint } from "eslint";
-import { describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test } from "vitest";
+import { SETTINGS_TABLE } from "../../convex/lib/settingsCore";
 
 const ROOT = join(__dirname, "..", "..");
 const SRC = join(ROOT, "src");
@@ -52,6 +53,20 @@ describe("resident files leave Convex only through POST /resident-files", () => 
     expect(create.match(/v\.id\("_storage"\)/g)).toHaveLength(1);
     expect(create).toMatch(/storageId: v\.id\("_storage"\),\n\s+type: documentTypeValidator/);
   });
+
+  // Settings rows (sub-step F) change only through lib/settings.ts commit,
+  // which writes the revision and the audit row (values never free text);
+  // revisions are append-only.
+  test("settings tables are written only by lib/settings.ts; revisions are never patched or deleted", () => {
+    // Every feature's row table (from the layer's own map), the revisions,
+    // and lib/settings.ts's generic write through `table`.
+    const tables = [...Object.values(SETTINGS_TABLE), "settingsRevisions"].map((name) => `"${name}"`);
+    const writes = new RegExp(`\\bdb\\.(insert|patch|replace|delete)\\(\\s*(${[...tables, "table\\b"].join("|")})`);
+    const writers = convexFiles.filter((file) => writes.test(readFileSync(file, "utf8"))).map(rel);
+    expect(writers).toEqual(["convex/lib/settings.ts"]);
+    const settings = readFileSync(join(CONVEX, "lib", "settings.ts"), "utf8");
+    expect(settings.match(/db\.\w+\(\s*"settingsRevisions"/g)).toEqual(['db.insert("settingsRevisions"']);
+  });
 });
 
 describe("Vercel / the Next server never touches resident data", () => {
@@ -72,8 +87,15 @@ describe("Vercel / the Next server never touches resident data", () => {
     expect(routes.filter((file) => !allowed.includes(file))).toEqual([]);
   });
 
+  // Loading the full ESLint config (Next + TypeScript plugins) takes
+  // seconds, far longer under the parallel suite: done once here, under a
+  // hook timeout of its own, so the test below only lints.
+  const eslint = new ESLint({ cwd: ROOT });
+  beforeAll(async () => {
+    await eslint.calculateConfigForFile(join(ROOT, "src", "app", "x.ts"));
+  }, 120_000);
+
   test("ESLint refuses convex/nextjs and convex/browser in src/, nowhere else", async () => {
-    const eslint = new ESLint({ cwd: ROOT });
     const restricted = async (code: string, filePath: string) => {
       const [result] = await eslint.lintText(code, { filePath: join(ROOT, filePath) });
       return result.messages.filter((m) => m.ruleId === "no-restricted-imports").length;
@@ -96,9 +118,7 @@ describe("Vercel / the Next server never touches resident data", () => {
       ),
     ).toBe(0);
     expect(await restricted('import { useQuery } from "convex/react";\nvoid useQuery;\n', "src/app/x.ts")).toBe(0);
-    // Loading the full ESLint config (Next + TypeScript plugins) takes
-    // seconds, longer under the parallel suite.
-  }, 60_000);
+  }, 120_000);
 });
 
 describe("no resident or document id in any URL", () => {

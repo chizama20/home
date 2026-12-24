@@ -80,7 +80,20 @@ export type AuditAction =
   | "agencySettings.applyPreset"
   | "agencySettings.resetToPreset"
   | "members.setCredentials"
-  | "homes.updateFacility";
+  | "homes.updateFacility"
+  // Daily notes set-up (Step 11a). Settings rows as above; plan rows hold
+  // ids, statuses, form key@version and counts, never goals, descriptions,
+  // codes, minutes or names (docs/step-11-phase0-domain-model.md §4.7).
+  | "noteSettings.materialize"
+  | "noteSettings.save"
+  | "noteSettings.applyPreset"
+  | "noteSettings.resetToPreset"
+  | "noteSettings.saveHome"
+  | "servicePlans.create"
+  | "servicePlans.withdraw"
+  | "servicePlans.confirm"
+  | "servicePlans.stopNotes"
+  | "servicePlans.upgradeForm";
 
 // The only writer of auditLog (PLAN.md §6). Rows are append-only: nothing
 // patches, replaces or deletes them. Never pass passwords, tokens or token

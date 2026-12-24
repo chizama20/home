@@ -15,6 +15,7 @@ import {
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { zonedWallToUtc } from "./lib/localTime";
+import { rateLimiter } from "./lib/rateLimits";
 import { makeFunctionReference } from "convex/server";
 import * as shiftRequestsModule from "./shiftRequests";
 import {
@@ -472,7 +473,11 @@ describe("claim", () => {
   });
 
   test("20 pending per person: the 21st is refused until one is cancelled", async () => {
-    const { orgA, staffA, add, publish, claim } = await setup();
+    const { t, orgA, staffA, add, publish, claim } = await setup();
+    // A fresh staffRequest bucket before each claim: this tests the cap,
+    // not the rate limit (rateLimits.test.ts).
+    const resetLimit = () =>
+      t.run(async (ctx) => rateLimiter.reset(ctx, "staffRequest", { key: staffA.memberId }));
     const shiftIds: Id<"shifts">[] = [];
     for (let day = 0; day < 7; day++) {
       for (const [start, end] of [
@@ -485,8 +490,11 @@ describe("claim", () => {
     }
     await publish();
     const requestIds = [];
-    for (const shiftId of shiftIds.slice(0, 20))
+    for (const shiftId of shiftIds.slice(0, 20)) {
+      await resetLimit();
       requestIds.push(await claim(staffA, shiftId));
+    }
+    await resetLimit();
     await expectConflict(claim(staffA, shiftIds[20]), /20 requests waiting/);
     await staffA.client.mutation(api.shiftRequests.cancel, {
       orgId: orgA.orgId,

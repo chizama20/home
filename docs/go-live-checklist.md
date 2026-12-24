@@ -63,7 +63,7 @@ Legend: ⬜ to do · ✅ done · **Who:** Baba / Lawyer / Precious AFC / Claude 
 |---|---|---|
 | 4.1 | ⬜ Steps 9a, 10a, 10b click-throughs passed and committed | 9–10 |
 | 4.2 | ⬜ Steps 11 (daily logs) and 12 (incident reports) built, reviewed, clicked through | 11–12 |
-| 4.3 | ⬜ **CSP enforced** (now report-only), `Cache-Control: no-store` on app pages | 10c |
+| 4.3 | ⬜ **CSP enforced** (nonce-based, in code Dec 24) and `Cache-Control: no-store` on app pages — tick after the 10c CSP click-through in PLAN.md Step 10 passes | 10c |
 | 4.4 | ⬜ Rate-limit pass (incl. resident profile opens), password rules review | 10c |
 | 4.5 | ⬜ Final security audits (`convex-authz`, launch readiness) + senior-architect final review | 10c |
 | 4.6 | ⬜ Privacy policy / terms pages wired in | 10c |

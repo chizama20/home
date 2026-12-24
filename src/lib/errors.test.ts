@@ -19,7 +19,7 @@ describe("getErrorField", () => {
 
   test("other codes, unknown fields and non-app errors have no field", () => {
     expect(getErrorField(appError({ code: "FORBIDDEN", message: "No", field: "email" }))).toBeNull();
-    expect(getErrorField(appError({ code: "VALIDATION", message: "Bad", field: "password" }))).toBeNull();
+    expect(getErrorField(appError({ code: "VALIDATION", message: "Bad", field: "secret" }))).toBeNull();
     expect(getErrorField(appError({ code: "NOT_FOUND", message: "Not found" }))).toBeNull();
     expect(getErrorField(new Error("boom"))).toBeNull();
   });

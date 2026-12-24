@@ -9,6 +9,7 @@ import { internalMutation, type MutationCtx, type QueryCtx } from "./_generated/
 import { adminMutation, getOwned, orgMutation, orgQuery } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { appError } from "./lib/errors";
+import { spendMemberLimit, STAFF_REQUEST_LIMIT_MESSAGE } from "./lib/rateLimits";
 import { CHANGE_EMAIL_WINDOW_MS } from "./lib/notificationRules";
 import { createNotifications, isNotifiable, type NewNotice } from "./lib/notifications";
 import { REQUEST_REASON_MAX } from "./lib/requestRules";
@@ -183,11 +184,13 @@ function cleanReason(reason: string | undefined): string | undefined {
 // waiting, it has MAX_PENDING_PER_SHIFT claims already, or the caller
 // already works an overlapping shift (message names it), or has approved
 // time off overlapping it ("You're off then (approved time off Dec 24–26).",
-// Step 7b).
+// Step 7b). RATE_LIMITED past the shared staffRequest limit
+// (lib/rateLimits.ts).
 export const claim = orgMutation({
   args: { shiftId: v.id("shifts") },
   returns: v.id("shiftRequests"),
   handler: async (ctx, args) => {
+    await spendMemberLimit(ctx, "staffRequest", ctx.member._id, STAFF_REQUEST_LIMIT_MESSAGE);
     const shift = await getRequestableShift(ctx, args.shiftId, Date.now());
     if (shift.memberId === ctx.member._id) {
       throw appError("CONFLICT", "You're already working this shift.");
@@ -213,11 +216,13 @@ export const claim = orgMutation({
 // (another org's, missing, or a draft); VALIDATION reason (too long);
 // CONFLICT when the shift has started, isn't the caller's, they already
 // clocked in to it (Step 8a), or the caller already asked about it or has
-// MAX_PENDING_PER_MEMBER requests waiting.
+// MAX_PENDING_PER_MEMBER requests waiting. RATE_LIMITED past the shared
+// staffRequest limit (lib/rateLimits.ts).
 export const drop = orgMutation({
   args: { shiftId: v.id("shifts"), reason: v.optional(v.string()) },
   returns: v.id("shiftRequests"),
   handler: async (ctx, args) => {
+    await spendMemberLimit(ctx, "staffRequest", ctx.member._id, STAFF_REQUEST_LIMIT_MESSAGE);
     const reason = cleanReason(args.reason);
     const now = Date.now();
     const shift = await getRequestableShift(ctx, args.shiftId, now);

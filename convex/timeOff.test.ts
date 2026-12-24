@@ -16,6 +16,7 @@ import {
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { zonedWallToUtc } from "./lib/localTime";
+import { rateLimiter } from "./lib/rateLimits";
 import {
   addStaff,
   auditRows,
@@ -308,9 +309,12 @@ describe("timeOff.request", () => {
   });
 
   test("at most 20 waiting or upcoming requests", async () => {
-    const { staffA, ask } = await setup();
+    const { t, staffA, ask } = await setup();
     for (let i = 0; i < 20; i++) {
       const day = `2027-01-${String(i + 1).padStart(2, "0")}`;
+      // A fresh staffRequest bucket each time: this tests the cap, not the
+      // rate limit (rateLimits.test.ts).
+      await t.run(async (ctx) => rateLimiter.reset(ctx, "staffRequest", { key: staffA.memberId }));
       await ask(staffA, day, day);
     }
     await expectCode(ask(staffA, "2027-02-01", "2027-02-01"), "CONFLICT");

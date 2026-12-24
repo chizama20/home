@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import { newTest, signIn, type Test } from "./test.helpers";
 
@@ -83,7 +83,6 @@ test("current returns exactly the caller's own profile and userId", async () => 
     firstName: null,
     lastName: null,
     email: "ann@example.com",
-    image: null,
     emailVerified: false,
   });
   expect((await bob.client.query(api.users.current, {}))?.userId).toBe(bob.userId);
@@ -102,4 +101,29 @@ test("sessionStartedAt is the current session's start; null signed out or once t
   expect(await t.query(api.users.sessionStartedAt, {})).toBeNull();
   await t.run(async (ctx) => ctx.db.delete("authSessions", sessions[0]._id));
   expect(await ann.client.query(api.users.sessionStartedAt, {})).toBeNull();
+});
+
+test("clearStoredImages clears every stored image across pages and touches nothing else", async () => {
+  vi.useFakeTimers();
+  try {
+    const t = newTest();
+    await t.run(async (ctx) => {
+      // More than one 200-user page, so the continuation runs.
+      for (let i = 0; i < 205; i++) {
+        await ctx.db.insert("users", {
+          name: `User ${i}`,
+          email: `user${i}@example.com`,
+          ...(i % 2 === 0 ? { image: `https://example.com/${i}.jpg` } : {}),
+        });
+      }
+    });
+    await t.mutation(internal.users.clearStoredImages, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const users = await t.run(async (ctx) => ctx.db.query("users").take(300));
+    expect(users).toHaveLength(205);
+    expect(users.filter((user) => user.image !== undefined)).toEqual([]);
+    expect(users.every((user, i) => user.email === `user${i}@example.com`)).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
 });

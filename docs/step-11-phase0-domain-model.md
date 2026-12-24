@@ -32,13 +32,15 @@ Step 11 builds on 10a's residents, stays and view grant and on Step 8's punches.
 
 0. **Shared sub-step "Settings and funding agencies"** (before 11a and 12b; one build serves both steps).
    - backend:
-     - `convex/lib/settings.ts` (pure, with tests): `resolveLayers`, `presetDiff(a, b)`, `presetHash` (each published preset version pinned by a test);
-     - `convex/lib/signatures.ts`: `signatureValidator` `{ memberId, name, title, at, method }`, `signatureFor(ctx, method)`, where the title defaults to `members.credentials`;
-     - `convex/lib/agencies.ts`: `AGENCY_PRESETS` (`dwihn@1`, which carries `noteFormKey: "dwihn_licensed"`; `ochn@1` with blank numbers and no note form), `resolveAgencies`, `agencyForResident`;
-     - table `agencySettings` with `save` / `applyPreset` / `resetToPreset` (`confirmDiffCount`);
-     - `residents.fundingAgencyKey?` (in `updateDetails`);
-     - `members.credentials?` (`members.setCredentials`);
-     - `homes.specializedResidential?`, plus the other admin-only home fields Step 12 lists (`licenseNumber?`, …).
+     - `convex/lib/settings.ts`: `resolveLayers`, `presetDiff(a, b)`, `presetHash` (each published preset version pinned by a test), `defineSettingsFeature` (resolve with `{ at? }`, save, applyPreset, resetToPreset, materialize);
+     - table `settingsRevisions { orgId, feature, rev, effectiveFrom, presetKey, presetVersion, overrides, savedBy }` (append-only; one row per save, for effective-dated keys);
+     - `convex/lib/signatures.ts`: `signatureValidator` `{ memberId, name, title, at, method }` with `method: "tap_confirm" | "typed_name"`; `makeSignature(ctx, { title?, method })` applies the title rule (§2.1);
+     - `convex/lib/agencyPresets.ts`: **one preset `mi_agencies@1`** ("Michigan community mental health"): `dwihn` (verified numbers, `incidentFormKey: "lara_dwihn@1"`, **`noteFormKey: "dwihn_licensed@1"`**) and `ochn` (blank numbers, no forms, `verified: false`), default `dwihn`; `effectiveAgency(resident, { agencies, defaultAgencyKey })` (`"none"` or an unlisted key → null);
+     - `convex/lib/agencies.ts`: `agencyFeature`, `getAgencies(ctx, orgId, { at? })` → `{ agencies, defaultAgencyKey, materialized, rev }`, `checkFundingAgencyKey`;
+     - table `agencySettings { orgId, presetKey, presetVersion, overrides, rev, effectiveFrom, updatedBy, updatedAt }` with `get`, `save` / `applyPreset` / `resetToPreset` (`confirmDiffCount`), `materialize` (admin) and `materializeForOrg` (internal, run by the go-live checklist);
+     - `residents.fundingAgencyKey?` (in `create` / `updateDetails`);
+     - `members.credentials?` (≤ 20 characters; unset reads "DCW", `credentialsOf`) and `members.setCredentials`;
+     - the admin-only home facility fields: `specializedResidential?`, `licenseNumber?`, `phone?`, `licensedCapacity?`, `licenseeName?`, `localPolicePhone?`.
    - UI: Settings → Organization → **Funding agencies**; "Funding agency" on the resident's Details tab; "Credentials" on Team → member; the new fields in the home dialog.
 1. **11a: Note Forms, note settings, shift layouts, service plans** (admin set-up; nothing for staff yet). Done means:
    - an admin sets up a resident's plan in a short wizard; the form defaults from the resident's funding agency, and the wizard warns on a payer mismatch;
@@ -97,9 +99,10 @@ Step 11 builds on 10a's residents, stays and view grant and on Step 8's punches.
 ## 1. The model in one picture
 
 ```
-Org ── agencySettings (shared): agencies[ key, …, noteFormKey? ], defaultAgencyKey
- ├── noteSettings: { presetKey, presetVersion, overrides }   (missing → mi_afc_dwihn@current, live;
- │                                                             written explicitly before the first plan)
+Org ── agencySettings (shared; preset mi_agencies@1): agencies[ key, …, noteFormKey? "dwihn_licensed@1" ], defaultAgencyKey
+ ├── noteSettings: { presetKey, presetVersion, overrides, rev, effectiveFrom }   (missing → mi_afc_dwihn@current,
+ │                                       live; materialised explicitly at go-live; plans refused until then)
+ ├── settingsRevisions (shared): every save of agencySettings / noteSettings
  └──< Home ── noteHomeSettings (sparse): shiftLayouts[ { effectiveFrom, noteDay, shifts[1..4] → AM|PM|MN } ]
 
 Built-in Note Forms (code, immutable): dwihn_licensed@1 ("DWIHN rev. 10.2.2023"), generic_afc@1
@@ -135,16 +138,16 @@ Member ──< residentAccessLog kinds: notes_view (new), notes_export (new, wit
 | Rule | Step 11 piece |
 |---|---|
 | **Presets are code data** `{ key, version, label, values }`. A published version never changes; each is pinned by a hash test (`presetHash`). | `NOTE_PRESETS`: **`mi_afc_dwihn@1`** "Michigan AFC · DWIHN licensed" (default), **`generic_afc@1`** "Generic AFC daily note" |
-| **A feature row** = `{ presetKey, presetVersion, overrides }`. `overrides` is sparse and **strictly validated** (unknown keys refused). The effective value is `resolveLayers(preset@version, row.overrides, home?)`. Because the version is pinned, a new preset version never changes an org's rules unless an admin applies it. | `noteSettings` (§4.1) |
-| **No row = the current version of the default preset, live.** **The row is materialised explicitly at go-live**: the go-live checklist runs `noteSettings.applyPreset`, and `servicePlans.create` writes the row (pinning the current version) when it's missing, so **no note can exist under an unpinned preset**. | §5.1, §5.2 |
+| **A feature row** = `{ presetKey, presetVersion, overrides, rev, effectiveFrom }` (`rev` bumped on every save; `effectiveFrom` = the save time; each save also appends a `settingsRevisions` row). `overrides` is sparse and **strictly validated** (unknown keys refused). The effective value is `resolveLayers(preset@version, row.overrides, home?)`. Because the version is pinned, a new preset version never changes an org's rules unless an admin applies it. | `noteSettings` (§4.1) |
+| **No row = the current version of the default preset, live.** **The row is materialised only by an explicit act**: the go-live checklist runs the internal `noteSettings.materializeForOrg({ orgId, byMemberId })` (as `agencySettings.materializeForOrg` does), or an admin taps "Use these settings" (`noteSettings.materialize`). **Never as a side effect** of `servicePlans.create`, `save` or `applyPreset`. `servicePlans.create` **refuses until the row exists** (`CONFLICT` "Confirm the daily-notes settings first"), so **no note can exist under an unpinned preset**. | §5.1, §5.2 |
 | **Mutations:** `save` (an overrides patch), `applyPreset` and `resetToPreset`, both with `confirmDiffCount` (stale → `CONFLICT`) | `noteSettings.save` / `applyPreset` / `resetToPreset` |
 | **Entry point:** one resolver per feature | `getNoteSettings(ctx, { homeId? })` (Step 12: `getIncidentSettings`) |
 | **Home layer:** one sparse document per home; a missing field inherits | `noteHomeSettings { orgId, homeId, shiftLayouts: versions[], …sparse }` |
 | **Resident layer** | none here. The Service Plan is Step 11's resident layer, and it is effective-dated, which a sparse override isn't |
 | **Audit:** changed keys always; values only for enums, booleans and numbers (never strings) | `changed: ["lateEntry"], values: { lateEntry: "end_of_next_day" }` |
-| **Filing vs behaviour:** a setting that decides how a record is *filed* is **effective-dated**; a behaviour-only setting is **live** | filed: the shift layout and `noteDay` (versions with `effectiveFrom`), the plan's form. Live: everything else. Anything a record needs later is **copied onto the record at write** (column, date, late, away reason, signature) |
-| **Funding agencies:** `agencySettings` (org) + `residents.fundingAgencyKey` (unset = the default agency; `"none"` = no CMHSP); `Agency.noteFormKey?` | `servicePlans.create` defaults its form from the resident's agency, then the default agency's; `unplannedResidents` applies to `"none"`; the wizard warns on a mismatch |
-| **Signatures:** `signatureValidator` `{ memberId, name, title, at, method }` in `convex/lib/signatures.ts`; `members.credentials` is the default title | entry and review signatures |
+| **Filing vs behaviour:** a setting that decides how a record is *filed* is **effective-dated** (the shared mechanism: resolve with `{ at }` against `settingsRevisions`); a behaviour-only setting is **live** | Notes declare no `settingsRevisions`-dated keys (`effectiveDated: []`): their filed settings carry their own dates. Filed: the shift layout and `noteDay` (versions with `effectiveFrom`), the plan's form. Live: everything else. Anything a record needs later is **copied onto the record at write** (column, date, late, away reason, signature) |
+| **Funding agencies:** `agencySettings` (org, preset `mi_agencies@1`) + `residents.fundingAgencyKey` (unset = the default agency; `"none"` = no CMHSP); `Agency.noteFormKey?`, a versioned form key (`"dwihn_licensed@1"`); read with `getAgencies(ctx, orgId, { at? })` and `effectiveAgency(resident, { agencies, defaultAgencyKey })` | `servicePlans.create` defaults its form from `effectiveAgency(...)?.noteFormKey`, then the default agency's; `unplannedResidents` applies to `"none"`; the wizard warns on a mismatch |
+| **Signatures:** `signatureValidator` `{ memberId, name, title, at, method }` in `convex/lib/signatures.ts`, built only by `makeSignature`. `method` is *how* the signer signed: `tap_confirm` (an attestation plus a tap) or `typed_name`. **Title rule (decided):** `members.credentials` if set; otherwise staff → "DCW", admins → `defaultSignerTitle` ("Administrator"); the signer may edit it on the signing screen | entry and review signatures use `method: "tap_confirm"`. Kept **distinct from** the notes `signatureMode` setting (`electronic` / `paper`), which decides whether the app's signature is the record at all (§2.5) |
 | **Retention:** no setting; a 7-year floor | §9 |
 | **Glossary:** a *Preset* is a settings bundle; a *Form* is a printed document definition (key + integer version; the payer's revision is display data) | Note Forms (§2.2) |
 
@@ -206,8 +209,7 @@ Task code kinds decide behaviour, so a new form needs no code change:
 |---|---|---|---|---|
 | `shiftLayouts` | effective-dated layout versions (§2.4) | three 8-hour, `noteDay: calendar` | **filed (effective-dated)** | 11a |
 | `unplannedResidents` | `no_notes` · `generic_form` | **`no_notes`** (research Q3): applies to residents with funding agency `"none"` | live | 11a |
-| `signatureMethod` | `electronic` · `paper` | **`electronic`** (Baba, §2.5) | live (the method is copied onto each signature) | `electronic` 11b; `paper` 11c |
-| `defaultCredentials` | text ≤ 20 | **"DCW"** (research Q12), the title when `members.credentials` is unset | live (copied into each signature) | shared sub-step |
+| `signatureMode` | `electronic` · `paper` | **`electronic`** (Baba, §2.5) | live (the mode is copied onto each entry version) | `electronic` 11b; `paper` 11c |
 | `lateEntry` | `end_of_next_day` · `hours` (12, 24, 48, 72) | **`end_of_next_day`** (research Q7) | live (copied as the chain's late flag) | 11b |
 | `staffEditWindow` | `until_review` · `same_note_day` · `hours` (1–72) · `never` | **`until_review`** (research Q7) | live | `until_review` in 11b; the rest 11c |
 | `staffReadDays` | 0–31 | **7** (Baba Q2) | live | 11b |
@@ -219,6 +221,8 @@ Task code kinds decide behaviour, so a new form needs no code change:
 | `clockMismatch` | `warn` · `off` | **`warn`** (research Q13) | live | 11b |
 | `staffSeeAuthorized` | on · off | **off** | live | 11b |
 | `selfReview` | `allowed` · `another_admin` | **`allowed`** (Baba Q3) | live | 11c |
+
+**Not a notes setting:** the signer's title. It follows the shared title rule in `makeSignature` (§2.1); members' credentials are set on Team (≤ 20 characters, unset reads "DCW", research Q12).
 
 **Constants, not settings** (S11): `CLOCK_GRACE_MS` = 10 min after clock-out (Step 8's `EARLY_WINDOW_MS` before clock-in). Export is always the resident-month (whole-home → Later). One print layout. The receiving home holds a move day. Plan changes start tomorrow.
 
@@ -254,18 +258,18 @@ A layout version: `{ effectiveFrom, noteDay, shifts }`.
 ### 2.5 Signature method (Baba's decision, Dec 23)
 
 **Until DWIHN answers in writing**, the paper note stays the record of truth and the app runs alongside it in **`electronic`** mode:
-- staff "Sign and save" in the app with the attestation; each version stores the signature snapshot (`{ memberId, name, title, at, method: "electronic" }`);
+- staff "Sign and save" in the app with the attestation; each version stores `signatureMode: "electronic"` and the signature snapshot from `makeSignature` (`{ memberId, name, title, at, method: "tap_confirm" }`);
 - Precious AFC keeps billing from, and showing auditors, the paper notes until the letter arrives;
 - the app's own records are complete and signed from day one.
 
 **DWIHN says yes** → the app becomes the official record **with nothing to migrate**: the electronic signatures already on file are the signatures, and the paper notes stop.
 
 **DWIHN says no** → `paper` mode (11c):
-- entries are saved with "Save", with the author and time recorded but not presented as signed (`method: "paper"`);
+- entries are saved with "Save" and store `signatureMode: "paper"`; the snapshot still records who saved it and when (`tap_confirm`), but the print shows blank wet-signature lines instead of "Electronically signed";
 - each day's note is printed (`dailyNotes.printDay`, an `export`-style logged print of one resident-day) and signed at the home on the blank print-name, initials and signature lines;
 - an admin marks the day "Signed paper copy filed" (`markPaperFiled`); the signed copy can be scanned as a Resident Document.
 
-**`both` is deferred.** `signature.method` is copied onto every signature, so a switch never changes how old entries print.
+**`both` is deferred.** `signatureMode` is copied onto every entry version, so a switch never changes how old entries print.
 
 ---
 
@@ -291,7 +295,7 @@ A layout version: `{ effectiveFrom, noteDay, shifts }`.
 ### 3.3 `lib/noteSettings.ts` (11a) and `getNoteSettings`
 
 - `NOTE_PRESETS`, `DEFAULT_PRESET_KEY = "mi_afc_dwihn"`, `noteOverridesValidator` (strict).
-- `getNoteSettings(ctx, { homeId? })` reads the row and the home document, then `resolveLayers`.
+- `noteFeature = defineSettingsFeature({ feature: "note", table: "noteSettings", effectiveDated: [] , … })`; `getNoteSettings(ctx, { homeId? })` → `{ values, materialized, presetKey, presetVersion, rev, homeLayouts }`.
 - `isLate(endAt, signedAt, rule, zone)`.
 - `isLocked(entryTip, note, settings, caller, now)` (S1): reviewed, or (author is staff) the edit window passed.
 
@@ -321,9 +325,9 @@ Every new table has an `orgId`-first index. None is ever hard-deleted (§9).
 
 ### 4.1 `noteSettings` (new, 11a)
 
-- Fields: `orgId`, `presetKey`, `presetVersion`, `overrides` (sparse, `noteOverridesValidator`: any §2.3 key, `shiftLayouts` versions included), `updatedBy`, `updatedAt`.
+- Fields: `orgId`, `presetKey`, `presetVersion`, `overrides` (sparse, `noteOverridesValidator`: any §2.3 key, `shiftLayouts` versions included), `rev`, `effectiveFrom`, `updatedBy`, `updatedAt`. Every save appends a `settingsRevisions` row (`feature: "note"`).
 - Index: `by_orgId` (`.unique()`).
-- No row → the current version of `mi_afc_dwihn`, live. Written explicitly at go-live, or by the first `servicePlans.create` (§2.1).
+- No row → the current version of `mi_afc_dwihn`, live. Written only by `materialize` / `materializeForOrg` (§2.1).
 
 ### 4.2 `noteHomeSettings` (new, 11a): sparse
 
@@ -394,7 +398,8 @@ Indexes:
 | narrative | string | **PHI**: never in audit, notifications, email, errors or logs |
 | narrativeBy | Id<members> | who typed this text; carried verbatim through admin corrections |
 | authorId | Id<members> | who provided the service (version 1's author) |
-| signature | `signatureValidator` | `{ memberId, name, title, at, method }`; the signer of *this* version; title = `members.credentials ?? defaultCredentials` at the time |
+| signature | `signatureValidator` | from `makeSignature(ctx, { method: "tap_confirm" })`: the signer of *this* version, with the title from the shared rule at that moment |
+| signatureMode | `"electronic" \| "paper"` | the notes `signatureMode` in force when this version was saved; decides how it prints |
 | signedAt | number | = `signature.at`, flat for the index |
 | late? | `true` | **a chain fact (S2):** decided when version 1 is saved and carried unchanged to later versions. Later versions print "Edited \<date\>" instead |
 | addendum? | `true` | a change made after the entry was locked (S1) |
@@ -412,10 +417,11 @@ Indexes:
 ### 4.6 Changes to existing tables
 
 - **Shared sub-step** (same shapes as Step 12):
-  - `agencySettings { orgId, presetKey, presetVersion, overrides, updatedBy, updatedAt }`, resolving to `agencies: Agency[]` and `defaultAgencyKey`; `Agency.noteFormKey?`;
+  - `agencySettings { orgId, presetKey, presetVersion, overrides, rev, effectiveFrom, updatedBy, updatedAt }` (preset `mi_agencies@1`), resolving to `agencies: Agency[]` and `defaultAgencyKey`; `Agency.noteFormKey?` (`"dwihn_licensed@1"`);
+  - `settingsRevisions { orgId, feature: "agency" | "note" | …, rev, effectiveFrom, presetKey, presetVersion, overrides, savedBy }`;
   - `residents.fundingAgencyKey?`;
-  - `members.credentials?` (≤ 20);
-  - `homes.specializedResidential?` (admin-only).
+  - `members.credentials?` (≤ 20 characters, unset reads "DCW");
+  - the admin-only home facility fields `specializedResidential?`, `licenseNumber?`, `phone?`, `licensedCapacity?`, `licenseeName?`, `localPolicePhone?`. Step 11 reads only `specializedResidential` (the plan wizard's warning).
 - `residentAccessLog`: kinds **`notes_view`** and **`notes_export`**; field **`period?`** (`"YYYY-MM"` for a month print, `"YYYY-MM-DD"` for a paper-mode day print). The list grant is reused for `homeToday`/`board`. `logAccess` gains both variants.
 - `requireResidentGrant(ctx, residentId, kind)`: for `notes_view` / `notes_export` it reads `by_sessionId_and_kind_and_residentId` **`.order("desc").first()`**, the newest row (M1), and returns it so callers can bound dates by its `_creationTime`. `requireListGrant` gets the same `.order("desc")` and also returns the row.
 - `residents.markEnteredInError` (S7): also refuses when the resident has a **current entry** (`noteEntries.by_residentId_and_status_and_date` `eq("current").first()`) or a **used plan** (`by_residentId_and_usedAt`). Unused plans, and notes with only voided entries, don't block. **Step 11 refuses here, whereas Step 12 voids the resident's incident records**: a signed note of care must survive a mistaken record until someone voids its entries one by one, with reasons.
@@ -442,10 +448,11 @@ Indexes:
 ### 5.1 Note settings (11a)
 
 - `noteSettings.get` (orgQuery `{}`):
-  - **staff** get the behaviour subset they use (`signatureMethod`, `awayReasons` labels, `awaySetBy`, `clockMismatch`, `clockOutReminder`, `staffSeeAuthorized`, `staffReadDays`, `staffBackdateDays`, `lateEntry`, `staffEditWindow`);
+  - **staff** get the behaviour subset they use (`signatureMode`, `awayReasons` labels, `awaySetBy`, `clockMismatch`, `clockOutReminder`, `staffSeeAuthorized`, `staffReadDays`, `staffBackdateDays`, `lateEntry`, `staffEditWindow`);
   - **admins** get `{ effective, stored: boolean, presetKey, presetVersion, presetUpdateAvailable, changedPaths, presets }`.
-- `noteSettings.save` (adminMutation `{ patch }`): strict validation; materialises the row if missing (current preset version); merges into `overrides`; an override equal to the preset value is dropped (stays sparse). Audit.
-- `noteSettings.applyPreset` (adminMutation `{ presetKey, confirmDiffCount }`) / `resetToPreset` (`{ confirmDiffCount }`): `overrides` is cleared, except `shiftLayouts` versions whose `effectiveFrom ≤ today` (filed history is never dropped). The new preset's layout takes effect **tomorrow** as a new org version. A stale count → `CONFLICT`. Doesn't touch homes, agencies or plans. The go-live checklist calls `applyPreset({ presetKey: "mi_afc_dwihn", confirmDiffCount: 0 })`. Audit.
+- `noteSettings.materialize` (adminMutation `{}`; "Use these settings") and `noteSettings.materializeForOrg` (internalMutation `{ orgId, byMemberId }`, the go-live checklist; checks the named member is an active admin): write the row pinning the default preset's current version; a no-op when it exists. Audit `noteSettings.materialize`.
+- `noteSettings.save` (adminMutation `{ patch, confirmDiffCount }`): **refused until materialised** (`CONFLICT` "Confirm the daily-notes settings first"); strict validation; merges into `overrides`; an override equal to the preset value is dropped (stays sparse); bumps `rev`, appends a `settingsRevisions` row. Audit.
+- `noteSettings.applyPreset` (adminMutation `{ presetKey, confirmDiffCount }`) / `resetToPreset` (`{ confirmDiffCount }`): `overrides` is cleared, except `shiftLayouts` versions whose `effectiveFrom ≤ today` (filed history is never dropped). The new preset's layout takes effect **tomorrow** as a new org version. A stale count → `CONFLICT`. Doesn't touch homes, agencies or plans. Refused until materialised, like `save`; applying a preset never materialises. Audit.
 - `noteSettings.homeShifts` (orgQuery `{ homeId, date }`) → `{ current, upcoming | null, timezone }`.
 - `noteSettings.saveHome` (adminMutation `{ homeId, layout | "inherit", effectiveFrom? }`): active home. `effectiveFrom` defaults to tomorrow and must be ≥ today. **Today** is refused once that home has a note today with a current entry: `CONFLICT` "Notes were already written today. Start this tomorrow." It replaces an upcoming version on the same date. Org-level layout changes go through `save` with the same rule over every inheriting home. Audit.
 
@@ -454,8 +461,8 @@ Indexes:
 - `servicePlans.current` (orgQuery `{ residentId, date }`; a `notes_view` or `profile` grant) → the staff-safe plan: `{ state: "active" | "notesOff" | "none", goals, objectives: [{ code, label, description, columns, typicalMinutes, helper }] }`. It never returns program, CRSP or SC/CM names, or authorized minutes (unless `staffSeeAuthorized`).
 - `servicePlans.forResident` (adminQuery `{ residentId }`; `profile` or `notes_view` grant) → versions (`.take(100)`), newest first, with `usedAt`, confirmer name, form name and `confirmedAt`.
 - `servicePlans.create` (adminMutation `{ residentId, form?, effectiveFrom?, program?, crspName?, scCmName?, goals, authorized, objectives, acknowledge? }`) → `{ planVersionId }`:
-  1. Resident `current`. **Materialise `noteSettings` if missing** (§2.1).
-  2. Form: the argument, else `agencyForResident(...).noteFormKey`, else the default agency's, at its latest version.
+  1. Resident `current`. **`noteSettings` must be materialised**, else `CONFLICT` "Confirm the daily-notes settings first" (the wizard links to Settings → Daily notes).
+  2. Form: the argument, else `effectiveAgency(resident, await getAgencies(ctx, orgId))?.noteFormKey` (a versioned key, e.g. `"dwihn_licensed@1"`), else the default agency's; parsed into `{ source: "built_in", key, version }`.
   3. **Soft warnings** (`acknowledge`):
      - `payer_mismatch`: the form isn't the resident's agency's ("This resident's funding agency uses a different form.");
      - `not_specialized`: the DWIHN licensed form at a home whose `specializedResidential` isn't true ("H2016/T1020 need a certified specialized residential home.").
@@ -483,7 +490,7 @@ Indexes:
     note: { noteId, away: { reasonLabel, note? } | null, review: { name, at, selfReviewed } | null, changedAfterReview } | null,
     stamp,                                     // M2: max _creationTime over current and voided tips; 0 when none
     entries: [{ entryId, chainId, version, status, column, shiftLabel, objectiveCode, taskCode, progressCode,
-                startAt, endAt, minutes, narrative, authorName, initials, signature: { name, title, at, method },
+                startAt, endAt, minutes, narrative, authorName, initials, signature: { name, title, at, method }, signatureMode,
                 late, addendum, editedAt?, locked, canEdit, canVoid, canAddendum }],      // ≤ 60 current + voided tips
     window: { canWrite, reason?: "too_old" | "future" | "away" | "no_plan" } }
   ```
@@ -518,7 +525,7 @@ Indexes:
        - **this shift:** the caller's entries `by_authorId_and_startAt` within the shift instance's bounds (`.take(50)`, current only, other residents), compared → "This matches your note for another resident this shift.";
      - `day_program`: `elsewhereOverlap`;
      - `window`: `combinedWindowFits` fails.
-  10. Insert version 1: `status: current`, `signature` (`signatureFor`), `signedAt`, `late: isLate(...)` (the chain fact), `acknowledged`. Audit `{ noteId, entryId }`.
+  10. Insert version 1: `status: current`, `signature` (`makeSignature(ctx, { method: "tap_confirm" })`), `signatureMode` (the setting now), `signedAt`, `late: isLate(...)` (the chain fact), `acknowledged`. Audit `{ noteId, entryId }`.
 - `dailyNotes.editEntry` (orgMutation `{ entryId, …fields, reason?, acknowledge? }`) → `{ entryId }`:
   - the tip must be `current`;
   - the caller must be the **author** (admins included);
@@ -898,10 +905,10 @@ The Residents page gets a segmented control **Notes · Residents** (Baba Q1). St
   - edit and re-sign; another member → `FORBIDDEN`;
   - a locked edit or void → `CONFLICT locked`;
   - `late` carried from version 1; a no-op refused; ≤ 20 versions.
-- **Signature modes:** `electronic` stores `method: "electronic"`; switching to `paper` changes only new entries; `markPaperFiled` only in `paper` mode.
+- **Signature modes and titles:** `electronic` stores `signatureMode: "electronic"` with a `tap_confirm` signature; switching to `paper` changes only new entries; `markPaperFiled` only in `paper` mode; the title rule (credentials if set; else staff "DCW", admins `defaultSignerTitle`).
 - **Review:** a stale stamp after an insert, **a void, or an edit** → `CONFLICT`; `selfReview`; `selfReviewed` stored; addenda set and re-review clears `changedAfterReviewAt`; an admin correction keeps the narrative and `narrativeBy`.
 - **Plans:**
-  - settings materialised by the first create;
+  - create refused until `noteSettings` is materialised, and neither `create` nor `applyPreset` materialises it;
   - tomorrow by default; the first plan back-dated to admission;
   - mismatch and specialized warnings;
   - withdraw refused once used; `upgradeForm` drops codes and reports them.
@@ -984,7 +991,7 @@ The Residents page gets a segmented control **Notes · Residents** (Baba Q1). St
 - §3 Step 11 title and done-when lines from §0; the shared sub-step added before 11a and 12b.
 - §6 rows:
   - `residentPlans` + `planObjectives` → `servicePlans`; `dailyLogs` → `dailyNotes`; `logEntries` → `noteEntries`;
-  - new `noteSettings`, `noteHomeSettings`; shared `agencySettings`, `residents.fundingAgencyKey`, `members.credentials`, `homes.specializedResidential`;
+  - new `noteSettings` (+ `rev`, `effectiveFrom`), `noteHomeSettings`; shared (F) `agencySettings`, `settingsRevisions`, `residents.fundingAgencyKey`, `members.credentials`, the homes facility fields;
   - access kinds `notes_view`/`notes_export` + `period`;
   - the §9 retention line.
 - §11 rows: the Dec 23 principle; the shared settings layer; the 14 defaults; **the signature-mode decision (§15.1)**; the §17 answers once given.
@@ -1002,8 +1009,8 @@ The Residents page gets a segmented control **Notes · Residents** (Baba Q1). St
 ## 18. Files
 
 - **Shared sub-step:**
-  - `convex/lib/settings.ts`, `convex/lib/signatures.ts`, `convex/lib/agencies.ts` (+ tests), `convex/agencySettings.ts`;
-  - `convex/members.ts` (`setCredentials`), `convex/residents.ts` (`fundingAgencyKey` in `updateDetails`), `convex/homes.ts` (admin fields), `convex/schema.ts`;
+  - built (F): `convex/lib/settings.ts`, `convex/lib/signatures.ts`, `convex/lib/agencyPresets.ts`, `convex/lib/agencyValidators.ts`, `convex/lib/agencies.ts`, `convex/lib/members.ts` (+ tests), `convex/agencySettings.ts`;
+  - `convex/members.ts` (`setCredentials`), `convex/residents.ts` (`fundingAgencyKey`), `convex/homes.ts` (facility fields), `convex/schema.ts` (`agencySettings`, `settingsRevisions`);
   - UI: Settings → Organization → Funding agencies, resident Details, Team credentials, the home dialog.
 - **11a:**
   - `convex/lib/noteForms.ts`, `convex/lib/noteSettings.ts`, `convex/lib/noteDay.ts` (+ tests);

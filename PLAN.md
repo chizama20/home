@@ -9,12 +9,12 @@
 
 | | |
 |---|---|
-| **Current step** | **Steps 8, 9a, 10a, 10b ✅** · shared foundation F building → then 11a + 12a in parallel · 10c launch hardening |
-| **Next action** | Commit 9a + 10 once F compiles · F review → 11a + 12a builds · 10c hardening · 9b when the payroll provider file arrives |
+| **Current step** | **Steps 8, 9a, 10a, 10b ✅** · shared foundation F ✅ (click-through passed Dec 24) · 10c hardening built (CSP enforced, rate limits, breached-password check) → click-through · 11a backend built → review + screens · 12a backend building |
+| **Next action** | 11a review + screens → click-through · 12a backend → review → screens · 10c CSP click-through (list under Step 10) · 9b when the payroll provider file arrives |
 | **Steps 11/12 shared** | Sub-step **F** (shared foundation, building now): `convex/lib/settings.ts` + `settingsRevisions`, `agencySettings` + `residents.fundingAgencyKey`, `members.credentials`, facility fields on `homes`, `lib/signatures.ts` — source of truth: Step 12 doc §21. Then 11a and 12a in parallel |
 | **Go-live list** | `docs/go-live-checklist.md` — partner agreements (BAAs, DWIHN written answers), legal docs, prod setup, remaining code |
 | **Branch** | `develop` |
-| **Last commit** | Steps 9a + 10a + 10b done (click-throughs passed); shared foundation F in progress (pushed Dec 24) |
+| **Last commit** | Shared foundation F done; 10c hardening + 11a backend + 12a backend in progress (pushed Dec 24) |
 | **Blocked on** | nothing · Baba to-dos (not blocking): domain name, Sunday go-live date, payroll provider + sample import file, licensing-consultant question on home moves / pre-admission forms |
 | **Pace** | Max speed (parallel agents) through Steps 11 and 12 too (Baba, Dec 23: "let's attack 11 and 12 as well"); same quality bar |
 | **Last updated** | Dec 23, 2026 |
@@ -352,6 +352,18 @@ Spec: `docs/step-10-phase0-domain-model.md` (research: `docs/step-10-phase0-rese
 - **10a done when:** residents grouped by home with a face sheet (DNR, allergies, diet, mobility) and contacts; admins add/edit/move out/move home/move back in/entered in error with duplicate handling; every list/profile open is logged first (access log page for admins); staff read-only; 15-min "Are you …?" lock + 12 h idle sign-out; no resident data in URLs or titles; reviewed, click-through passed.
 - **10b done when:** documents (DNR order staff-visible, the rest admin-only) served only via the authenticated file action with logging; due dates with Due soon / Overdue; monthly weights; Dash "forms due" count; reviewed, click-through passed.
 - **10c:** launch hardening (below).
+- **10c CSP click-through** (enforced nonce CSP, Dec 24; DevTools open, Console filtered to "Content-Security-Policy", run on `bun run build && bun run start` and once on `bun run dev`). On every page: **DevTools console shows no CSP errors**.
+  - [ ] `/auth` sign-in page loads, light and dark
+  - [ ] Sign in with email + password
+  - [ ] Sign in with Google (full redirect round trip); user menu shows initials
+  - [ ] Dash, with live data updating (Convex websocket connects)
+  - [ ] Schedule (week grid; open a shift, publish)
+  - [ ] Residents: open a profile
+  - [ ] Residents: open a PDF document (blob: iframe) and an image document (blob: img); "Open in new tab"
+  - [ ] Timesheets: download the CSV
+  - [ ] Invite link opened signed out
+  - [ ] Theme switch light → dark → system, then hard reload in dark: no light flash
+  - [ ] Response headers on a page: `Content-Security-Policy` with a fresh nonce per load, `Cache-Control: no-store` (prod server)
 - Residents grouped by home
 - Convex Professional + BAA, Resend BAA
 - Production deploy, backups reviewed, real-data migration plan, final security pass
@@ -851,12 +863,16 @@ convex/  orgs  homes  members  invites  platform  shifts  shiftRequests  availab
 | Dec 23, 2026 | Step 11 signing (Baba): until DWIHN confirms e-signatures in writing, the paper note stays the record of truth and the app runs alongside with e-signatures; DWIHN yes → app becomes official, no → "paper" mode (daily print signed at the home); per-entry dual signing deferred |
 | Dec 23, 2026 | Step 11/12 design questions — **recommended defaults applied, awaiting Baba's confirmation**: notes live inside Residents + a Dash card; staff read/write 7 days back; admins may review their own notes (marked on the print); Step 12 Q1–Q7 as recommended, with resident sex and "needs notice to leave" stored on the resident |
 | Dec 23, 2026 | Go-live requirements tracked in `docs/go-live-checklist.md` (partners, legal, vendors, ops, code) |
+| Dec 24, 2026 | Step 10c CSP: enforced, nonce-based, set per request in `src/proxy.ts` (builder `src/lib/csp.ts`). Scripts = `'self'` + nonce + `'strict-dynamic'` (dev adds `'unsafe-eval'`). `style-src` keeps `'unsafe-inline'` with **no** nonce: Base UI renders `style=""` attributes, which nonces don't cover, and a nonce would switch `'unsafe-inline'` off. connect-src names the exact Convex cloud/wss/site origins; production refuses to build or serve without `NEXT_PUBLIC_CONVEX_URL` + `NEXT_PUBLIC_CONVEX_SITE_URL` (wildcards dev only). Every page is dynamic and `Cache-Control: no-store` |
 
 ---
 
 ## 12. Deferred fixes
 
 Findings from reviews, parked under the step that fixes them.
+
+**Review with Baba at the end (before go-live)**
+- [ ] Password rules: today 8+ chars with upper/lower/number; NIST SP 800-63B-4 says 15+ (or 12) with no composition rules. Baba: keep as is for now, review with the other end-of-build changes
 
 **Step 1**
 - [x] Sign-in/sign-up toggle is `<span onClick>` — not keyboard reachable → `<button type="button">`
@@ -939,7 +955,7 @@ Findings from reviews, parked under the step that fixes them.
 - [x] Flaky test: `convex/auth.test.ts` rate-limit tests sometimes fail under the full parallel run (pass alone) — make them independent of shared limiter state — fixed Dec 22: scrypt timeouts under load; frozen clock in auth tests + 20s suite timeout
 - [ ] 7b: no UI yet for an admin to cancel someone else's approved time off (server supports it until it ends) — likely from the week grid's "Off" badge or the person's Team row (Later)
 - [ ] **Activity (Baba, Dec 22 — build near the end):** a full "Activity" page behind the bell ("See all": paged history beyond the newest 50, filter by type) plus notices for account events not covered yet — role changed, primary home changed, an admin edited your availability, invite accepted (for admins), and Step 8 punch edits/missed clock-outs. Same rules: ids only in rows, no notes/PHI, in-app by default
-- [ ] Launch: security headers + `robots.ts` done (Dec 22); full CSP is **report-only** — enforce after a DevTools click-through shows no violations (sign-in, Google, live data, invite); nonce-based strict CSP before real resident data (Step 10); HSTS preload once the prod domain is final; CSP `report-to` endpoint
+- [ ] Launch: security headers + `robots.ts` done (Dec 22); nonce-based strict CSP enforced (Dec 24, §11); HSTS preload once the prod domain is final; CSP `report-to` endpoint
 - [ ] Step 9: read open punches via `by_orgId_and_status_and_clockInAt`, not the week range — `punches.list`/`mine` only carry in punches that started ≤5 days before the week (8b review)
 - [ ] 10a: register pages can come back short (entered-in-error stays filtered in code) — add an index-level flag on the stay if it ever matters
 - [x] 10b: `markEnteredInError` must also refuse when the resident has documents or weights *(done in 10b backend, Dec 23)*

@@ -14,6 +14,7 @@ import {
 } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { appError } from "./lib/errors";
+import { spendMemberLimit } from "./lib/rateLimits";
 import { weekBounds, weekStartDate } from "./lib/localTime";
 import { createNotifications, type NewNotice } from "./lib/notifications";
 import {
@@ -199,7 +200,8 @@ async function homeOf(ctx: OrgCtx, homeId: Id<"homes">): Promise<Doc<"homes">> {
 // Errors: CONFLICT when already clocked in ("You're already clocked in at
 // Maple House since 6:58 AM.") or the home is archived; VALIDATION when
 // there's nothing to clock in to ("Clock-in opens at 2:45 PM, 15 minutes
-// before your shift."); NOT_FOUND homeId.
+// before your shift."); NOT_FOUND homeId; RATE_LIMITED past the punchClock
+// limit (lib/rateLimits.ts; only successful clock-ins count).
 export const clockIn = orgMutation({
   args: { unscheduledHomeId: v.optional(v.id("homes")) },
   returns: v.object({
@@ -211,6 +213,7 @@ export const clockIn = orgMutation({
     late: v.boolean(),
   }),
   handler: async (ctx, args) => {
+    await spendMemberLimit(ctx, "punchClock", ctx.member._id, "Too many clock-ins. Wait a few minutes, then try again.");
     const now = Date.now();
     const memberId = ctx.member._id;
     const open = await openPunchOf(ctx, memberId);

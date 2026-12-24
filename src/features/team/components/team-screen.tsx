@@ -22,6 +22,7 @@ import { useOpenPunch } from "../api/use-open-punch";
 import { deactivatedNotice, memberName, pendingInviteFor } from "../lib/member-copy";
 import { memberChangeFollowUp, type MemberChange } from "../lib/member-follow-up";
 import { ChangeRoleDialog } from "./change-role-dialog";
+import { CredentialsDialog } from "./credentials-dialog";
 import { DeactivateMemberDialog } from "./deactivate-member-dialog";
 import { MemberList, MemberListSkeleton, type MemberActionKind } from "./member-list";
 import { PrimaryHomeDialog } from "./primary-home-dialog";
@@ -297,6 +298,20 @@ export const TeamScreen = () => {
             setNotice({
               tone: "success",
               text: primaryHomeNotice(target, home),
+            })
+          }
+          finalFocus={actionFinalFocus}
+        />
+      )}
+      {target && action.kind === "credentials" && (
+        <CredentialsDialog
+          member={target}
+          open={actionOpen}
+          onOpenChange={setActionOpen}
+          onSaved={(title) =>
+            setNotice({
+              tone: "success",
+              text: target.isSelf ? `You now sign as ${title}.` : `${memberName(target)} now signs as ${title}.`,
             })
           }
           finalFocus={actionFinalFocus}

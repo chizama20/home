@@ -11,6 +11,7 @@ import { WeekStartSetting } from "./week-start-setting";
 const ADMIN_PAGES: readonly { page: SubPage; description: string }[] = [
   { page: "homes", description: "Names, time zones and addresses" },
   { page: "payroll", description: "Pay period for timesheets" },
+  { page: "agencies", description: "Who funds residents' care, and rights office numbers" },
 ];
 
 // The Settings landing page: admins pick an area and set org-wide options

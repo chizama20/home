@@ -1,13 +1,14 @@
 // Serving and cleaning up resident files (Step 10b,
 // docs/step-10-phase0-domain-model.md §5.3, §11.15). Internal only:
 // `authorize` is called by POST /resident-files (convex/http.ts) with the
-// caller's identity, and `cleanupOrphanUploads` by the daily cron. Raw
-// builders, allow-listed for this file in eslint.config.mjs: the org id
-// arrives in an HTTP body, so the org wrappers can't apply, and
-// authorize runs requireMember itself.
+// caller's identity, and `cleanupOrphanUploads` by the daily cron.
 import { ConvexError, type Infer, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
+// Raw builders: the org id arrives in an HTTP body, so the org wrappers
+// can't apply (authorize runs requireMember itself), and the cleanup is a
+// cron job with no caller.
+// eslint-disable-next-line no-restricted-imports
 import { internalMutation, type MutationCtx } from "./_generated/server";
 import { requireMember } from "./lib/access";
 import type { AppErrorCode } from "./lib/errors";
@@ -15,6 +16,23 @@ import { rateLimiter } from "./lib/rateLimits";
 import { getVisibleResident, logAccess } from "./lib/residentAccess";
 import { documentFilename } from "./lib/residentDocumentRules";
 import { documentContentTypeValidator } from "./lib/residentValidators";
+
+// Spends one fetch from the member's view or download bucket and from the
+// org backstop (lib/rateLimits.ts). False when either is out. The org is
+// checked first without spending, so a refused fetch costs neither bucket
+// (authorize returns a refusal instead of throwing, so nothing rolls back).
+async function spendFileLimits(
+  ctx: MutationCtx,
+  orgId: Id<"orgs">,
+  memberId: Id<"members">,
+  disposition: "inline" | "attachment",
+): Promise<boolean> {
+  if (!(await rateLimiter.check(ctx, "residentFileOrg", { key: orgId })).ok) return false;
+  const memberLimit = disposition === "inline" ? "residentFileView" : "residentFileDownload";
+  if (!(await rateLimiter.limit(ctx, memberLimit, { key: memberId })).ok) return false;
+  await rateLimiter.limit(ctx, "residentFileOrg", { key: orgId });
+  return true;
+}
 
 // Error codes → HTTP statuses, never detail. FORBIDDEN, NOT_FOUND and
 // ORG_INACTIVE are all 404, so membership and existence can't be probed.
@@ -64,8 +82,9 @@ export const authorize = internalMutation({
       if (document === null || document.orgId !== orgId || document.voidedAt !== undefined) return notFound;
       if (member.role !== "admin" && (!document.staffCanView || args.disposition === "attachment")) return notFound;
       const { resident } = await getVisibleResident(orgCtx, document.residentId);
-      const { ok } = await rateLimiter.limit(ctx, "residentFileFetch", { key: member._id });
-      if (!ok) return { ok: false as const, status: 429 as const };
+      if (!(await spendFileLimits(ctx, orgId, member._id, args.disposition))) {
+        return { ok: false as const, status: 429 as const };
+      }
       await logAccess(orgCtx, {
         kind: args.disposition === "inline" ? "document_view" : "document_download",
         homeId: resident.homeId,

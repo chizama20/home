@@ -9,29 +9,30 @@ import {
 } from "@convex-dev/auth/providers/ConvexCredentials";
 import { Email } from "@convex-dev/auth/providers/Email";
 import { Password } from "@convex-dev/auth/providers/Password";
-import { ConvexError } from "convex/values";
 import type { DataModel } from "./_generated/dataModel";
 import type { ActionCtx } from "./_generated/server";
 import { isValidEmail, normalizeEmail } from "./lib/emailAddress";
 import {
   AUTH_CODE_TTL_MINUTES,
   generateAuthCode,
+  markCodeRequest,
   sendAuthCodeEmail,
   type AuthCodePurpose,
 } from "./lib/email";
 import { appError, rateLimitedError } from "./lib/errors";
+import { containsEmailLocalPart, isBreachedPassword } from "./lib/passwordChecks";
 import { rateLimiter } from "./lib/rateLimits";
 import { meetsPasswordRequirements } from "./passwordRequirements";
 
 const MAX_NAME_LENGTH = 50;
 
-const requireName = (value: unknown, label: string) => {
+const requireName = (value: unknown, label: string, field: "firstName" | "lastName") => {
   const name = typeof value === "string" ? value.trim() : "";
   if (!name) {
-    throw new ConvexError(`${label} is required`);
+    throw appError("VALIDATION", `${label} is required`, field);
   }
   if (name.length > MAX_NAME_LENGTH) {
-    throw new ConvexError(`${label} must be ${MAX_NAME_LENGTH} characters or fewer`);
+    throw appError("VALIDATION", `${label} must be ${MAX_NAME_LENGTH} characters or fewer`, field);
   }
   return name;
 };
@@ -59,7 +60,7 @@ const password = Password<DataModel>({
   reset: otpProvider("password-reset", "reset"),
   validatePasswordRequirements: (password) => {
     if (!meetsPasswordRequirements(password)) {
-      throw new ConvexError("Password does not meet the requirements");
+      throw appError("VALIDATION", "Password does not meet the requirements", "password");
     }
   },
   profile(params): { email: string } & Record<string, string> {
@@ -79,8 +80,8 @@ const password = Password<DataModel>({
       return { email };
     }
 
-    const firstName = requireName(params.firstName, "First name");
-    const lastName = requireName(params.lastName, "Last name");
+    const firstName = requireName(params.firstName, "First name", "firstName");
+    const lastName = requireName(params.lastName, "Last name", "lastName");
 
     return {
       email,
@@ -91,9 +92,10 @@ const password = Password<DataModel>({
   },
 });
 
-// The Password provider, wrapped for two things Convex Auth doesn't do.
+// The Password provider, wrapped for three things Convex Auth doesn't do.
 //
-// 1. Code-request limit (authCodeRequest, lib/rateLimits.ts). A reset, or a
+// 1. Code-request limits (authCodeRequest per email, then authResetGlobal
+//    for all of them, lib/rateLimits.ts). A reset, or a
 //    verification resend (email-verification with no code), replaces the
 //    account's outstanding code (Password.ts:166-216). Without a limit a
 //    stranger who knows an email could keep invalidating its owner's code.
@@ -114,6 +116,12 @@ const password = Password<DataModel>({
 //    email-verification behaves differently for unknown emails, and response
 //    timing differs, so account existence is not hidden overall.
 //
+// 3. New-password checks (sign-up and reset-verification), run only once
+//    the password meets the composition rules, so those keep their own
+//    message, and before Password so a reset code isn't used up: refuse a
+//    password containing the email's local part, then one Have I Been
+//    Pwned lists (lib/passwordChecks.ts; fails open when HIBP can't answer).
+//
 // ConvexCredentials keeps the provider config under `options`
 // (ConvexCredentials.ts:106, "@ts-expect-error Internal"). That is internal,
 // so check it here: a library change then fails the deploy (module
@@ -131,6 +139,20 @@ if (typeof passwordAuthorize !== "function") {
       "update the Password wrapper in convex/auth.ts.",
   );
 }
+// See 3 above.
+async function checkNewPassword(password: string, email: string): Promise<void> {
+  if (containsEmailLocalPart(password, email)) {
+    throw appError("VALIDATION", "Your password can't include the first part of your email.", "password");
+  }
+  if ((await isBreachedPassword(password)) === true) {
+    throw appError(
+      "VALIDATION",
+      "This password has appeared in a data breach. Choose a different one.",
+      "password",
+    );
+  }
+}
+
 const hardenedPassword = ConvexCredentials<DataModel>({
   ...passwordOptions,
   authorize: async (params, ctx) => {
@@ -139,23 +161,31 @@ const hardenedPassword = ConvexCredentials<DataModel>({
       params.code === undefined;
     const email =
       typeof params.email === "string" ? normalizeEmail(params.email) : "";
-    // A malformed email skips the limit; Password's profile() rejects it.
+    // A malformed email skips the limits; Password's profile() rejects it.
     if (requestsCode && isValidEmail(email)) {
-      const { ok, retryAfter } = await rateLimiter.limit(
-        ctx,
-        "authCodeRequest",
-        { key: email },
-      );
-      if (!ok) {
+      for (const [limit, key, message] of [
+        ["authCodeRequest", email, "Too many codes were requested for this email. Try again later."],
+        ["authResetGlobal", undefined, "We can't send codes right now. Try again later."],
+      ] as const) {
+        const { ok, retryAfter } = await rateLimiter.limit(ctx, limit, { key });
+        if (ok) continue;
         if (params.flow === "reset") {
-          console.warn("Password reset code not sent: authCodeRequest rate limit");
+          console.warn(`Password reset code not sent: ${limit} rate limit`);
           return null;
         }
-        throw rateLimitedError(
-          "Too many codes were requested for this email. Try again later.",
-          retryAfter,
-        );
+        throw rateLimitedError(message, retryAfter);
       }
+      // This send is paid for by authResetGlobal, not authEmailGlobal.
+      markCodeRequest(ctx);
+    }
+    const newPassword =
+      params.flow === "signUp"
+        ? params.password
+        : params.flow === "reset-verification"
+          ? params.newPassword
+          : undefined;
+    if (typeof newPassword === "string" && meetsPasswordRequirements(newPassword)) {
+      await checkNewPassword(newPassword, email);
     }
     try {
       return await passwordAuthorize(params, ctx);
@@ -194,7 +224,8 @@ export function googleProfileToUser(googleProfile: GoogleProfile) {
     // Checked above. Stated explicitly because Convex Auth treats an OAuth
     // email as verified only when this isn't false (users.ts:74-77).
     emailVerified: true,
-    image: googleProfile.picture,
+    // No image: the profile picture URL is personal data the app never
+    // shows, so it isn't stored (Step 10c).
   };
 }
 

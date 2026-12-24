@@ -318,7 +318,8 @@ describe("members.list", () => {
         status: "active",
         primaryHome: null,
         isSelf: true,
-        credentials: "DCW",
+        credentials: null,
+        signerTitle: "Administrator",
       },
       {
         _id: staffA.memberId,
@@ -328,7 +329,8 @@ describe("members.list", () => {
         status: "active",
         primaryHome: { _id: orgA.homeId, name: "Maple House", archived: false },
         isSelf: false,
-        credentials: "DCW",
+        credentials: null,
+        signerTitle: "DCW",
       },
     ]);
   });

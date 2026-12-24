@@ -1,11 +1,11 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-// Raw builders, allow-listed for this file only in eslint.config.mjs:
-// preview is public (the token is the capability, no sign-in needed) and
+// Raw builders: preview is public (the token is the capability, no sign-in needed) and
 // accept runs before the caller is a member, so the org wrappers can't
 // apply. accept starts with requireUser; preview reveals nothing without a
 // valid token for a pending invite in an approved org.
+// eslint-disable-next-line no-restricted-imports
 import { mutation, query } from "./_generated/server";
 import { requireUser } from "./lib/access";
 import { writeAudit } from "./lib/audit";

@@ -18,7 +18,8 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Textarea } from "@/components/ui/textarea";
 import { FACE_SHEET_HINT, faceSheetErrors, SHORT_TEXT_MAX, type FaceSheetValues } from "../lib/resident-copy";
 import type { AllergyStatus, DnrStatus, FaceSheet, FaceSheetChange } from "../types";
-import { Field, fieldAria, useSave } from "./form-parts";
+import { Field, fieldAria } from "@/components/form/field";
+import { useSave } from "@/components/form/use-save";
 
 interface EditFaceSheetDialogProps {
   open: boolean;

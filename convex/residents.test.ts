@@ -18,7 +18,6 @@ import {
   type Client,
   expectCode,
   expectError,
-  newTest,
   newTestWithComponents,
   seed,
   type SeededMember,
@@ -66,7 +65,7 @@ const PAGE = { numItems: 25, cursor: null };
 
 describe("staff projections (the staff/admin boundary)", () => {
   test("list and face sheet return exactly the staff keys, to staff and admins alike", async () => {
-    const t = newTest();
+    const t = newTestWithComponents();
     const { orgA, staffA } = await seed(t);
     const residentId = await addResident(orgA);
     await orgA.admin.client.mutation(api.residentContacts.add, {
@@ -138,7 +137,7 @@ describe("staff projections (the staff/admin boundary)", () => {
 
 describe("the view grant", () => {
   test("queries refuse until the open mutation logs a view", async () => {
-    const t = newTest();
+    const t = newTestWithComponents();
     const { orgA, staffA } = await seed(t);
     const residentId = await addResident(orgA);
     const args = { orgId: orgA.orgId, residentId };
@@ -158,7 +157,7 @@ describe("the view grant", () => {
   });
 
   test("openProfile logs every call; openList once per session and home", async () => {
-    const t = newTest();
+    const t = newTestWithComponents();
     const { orgA, staffA } = await seed(t);
     const residentId = await addResident(orgA);
     await openProfile(staffA.client, orgA.orgId, residentId);
@@ -172,7 +171,7 @@ describe("the view grant", () => {
   });
 
   test("another session's row, another member's row in this session, or a deleted session grant nothing", async () => {
-    const t = newTest();
+    const t = newTestWithComponents();
     const { orgA, staffA } = await seed(t);
     const residentId = await addResident(orgA);
     const args = { orgId: orgA.orgId, residentId };
@@ -496,7 +495,7 @@ describe("access by org and role", () => {
   });
 
   test("staff see only current residents of active homes; admins see moved-out residents and archived registers", async () => {
-    const t = newTest();
+    const t = newTestWithComponents();
     const { orgA, staffA } = await seed(t);
     const dixie = await secondHome(orgA);
     const residentId = await addResident(orgA, { homeId: dixie });
@@ -519,7 +518,7 @@ describe("access by org and role", () => {
 
 describe("create", () => {
   test("adds a current resident with stay 1 and an audit row of ids only", async () => {
-    const t = newTest();
+    const t = newTestWithComponents();
     const { orgA } = await seed(t);
     const residentId = await addResident(orgA);
     const [row] = await auditRows(t, orgA.orgId, "residents.create");
@@ -529,7 +528,7 @@ describe("create", () => {
   });
 
   test("validates names and dates against the home's today", async () => {
-    const t = newTest();
+    const t = newTestWithComponents();
     const { orgA } = await seed(t);
     const future = addLocalDays(today(), 1);
     await expectError(addResident(orgA, { firstName: " " }), "VALIDATION", "firstName");
@@ -539,7 +538,7 @@ describe("create", () => {
   });
 
   test("a same-person match is a duplicate CONFLICT naming no one, unless allowDuplicate", async () => {
-    const t = newTest();
+    const t = newTestWithComponents();
     const { orgA } = await seed(t);
     const residentId = await addResident(orgA);
     const error = await captureError(addResident(orgA, { firstName: " mary ", lastName: "JONES" }));
@@ -562,7 +561,7 @@ describe("create", () => {
 });
 
 test("re-adding after entered-in-error needs no allowDuplicate", async () => {
-  const t = newTest();
+  const t = newTestWithComponents();
   const { orgA } = await seed(t);
   const wrong = await addResident(orgA);
   await orgA.admin.client.mutation(api.residents.markEnteredInError, { orgId: orgA.orgId, residentId: wrong });
@@ -583,7 +582,7 @@ describe("move dates use the home's own today", () => {
   });
 
   async function fixture() {
-    const t = newTest();
+    const t = newTestWithComponents();
     const { orgA } = await seed(t);
     const honolulu = await orgA.admin.client.mutation(api.homes.create, {
       orgId: orgA.orgId,
@@ -640,7 +639,7 @@ describe("move dates use the home's own today", () => {
 
 describe("face sheet and details edits", () => {
   test("audits changed field names only; no change writes nothing; allergies need text", async () => {
-    const t = newTest();
+    const t = newTestWithComponents();
     const { orgA } = await seed(t);
     const residentId = await addResident(orgA);
     const base = { orgId: orgA.orgId, residentId };
@@ -675,7 +674,7 @@ describe("face sheet and details edits", () => {
 
 describe("moves and the register", () => {
   test("move to another home: two stays on one date, listed at both homes with → the new home", async () => {
-    const t = newTest();
+    const t = newTestWithComponents();
     const { orgA } = await seed(t);
     const dixie = await secondHome(orgA);
     const residentId = await addResident(orgA);
@@ -724,7 +723,7 @@ describe("moves and the register", () => {
   });
 
   test("move out, then move back in on or after the move-out", async () => {
-    const t = newTest();
+    const t = newTestWithComponents();
     const { orgA } = await seed(t);
     const residentId = await addResident(orgA);
     const base = { orgId: orgA.orgId, residentId };
@@ -743,7 +742,7 @@ describe("moves and the register", () => {
   });
 
   test("a home with a current resident can't be archived", async () => {
-    const t = newTest();
+    const t = newTestWithComponents();
     const { orgA } = await seed(t);
     const dixie = await secondHome(orgA);
     const residentId = await addResident(orgA, { homeId: dixie });
@@ -753,7 +752,7 @@ describe("moves and the register", () => {
   });
 
   test("entered in error: allowed with one stay, refused with two; then hidden from lists and registers", async () => {
-    const t = newTest();
+    const t = newTestWithComponents();
     const { orgA } = await seed(t);
     const dixie = await secondHome(orgA);
     const moved = await addResident(orgA, { firstName: "Moved" });
@@ -787,7 +786,7 @@ describe("moves and the register", () => {
 
 describe("contacts", () => {
   test("add, update and remove; emergency first; audit names fields, not values", async () => {
-    const t = newTest();
+    const t = newTestWithComponents();
     const { orgA } = await seed(t);
     const residentId = await addResident(orgA);
     const base = { orgId: orgA.orgId, residentId };
@@ -822,7 +821,7 @@ describe("contacts", () => {
 
 describe("access log", () => {
   test("recent access per resident and the org log, filtered by member", async () => {
-    const t = newTest();
+    const t = newTestWithComponents();
     const { orgA, staffA } = await seed(t);
     const residentId = await addResident(orgA);
     await openProfile(staffA.client, orgA.orgId, residentId);
@@ -886,6 +885,7 @@ describe("PHI sentinel", () => {
         ...base,
         mhwinId: "ZZSENTINEL-1",
         details: { formerAddress: marker("address"), funeralArrangements: marker("funeral") },
+        fundingAgencyKey: "ochn",
       });
       const { contactId } = await admin.mutation(api.residentContacts.add, {
         ...base,
@@ -966,6 +966,7 @@ describe("PHI sentinel", () => {
         await captureError(admin.mutation(api.residents.moveIn, { ...base, homeId: orgA.homeId, admittedOn: DOB })),
         await captureError(admin.mutation(api.residents.markEnteredInError, base)),
         await captureError(admin.mutation(api.residents.updateDetails, { ...base, mhwinId: `${marker("mhwin")} !` })),
+        await captureError(admin.mutation(api.residents.updateDetails, { ...base, fundingAgencyKey: marker("agency") })),
         await captureError(admin.mutation(api.residentContacts.update, { orgId: orgA.orgId, contactId, phone: marker("phone") })),
         await captureError(admin.mutation(api.residents.moveToHome, { ...base, homeId: dixie, movedOn: DOB })),
         await captureError(

@@ -25,6 +25,14 @@ import {
 } from "./lib/validators";
 import { agencyOverridesValidator } from "./lib/agencyValidators";
 import {
+    formRefValidator,
+    homeLayoutVersionValidator,
+    noteOverridesValidator,
+    planAuthorizedValidator,
+    planObjectiveValidator,
+    planStatusValidator,
+} from "./lib/noteValidators";
+import {
     accessKindValidator,
     admissionKindValidator,
     allergyStatusValidator,
@@ -109,7 +117,8 @@ const schema = defineSchema({
         // home as unset.
         primaryHomeId: v.optional(v.id("homes")),
         // Admin-set title (≤ 20), the default signature title (Steps 11/12);
-        // unset reads as "DCW" (lib/members.ts credentialsOf).
+        // unset reads as "DCW" for staff, "Administrator" for admins
+        // (lib/signatures.ts defaultSignerTitle).
         credentials: v.optional(v.string()),
     })
         .index("by_userId_and_status", ["userId", "status"])
@@ -902,15 +911,83 @@ const schema = defineSchema({
     settingsRevisions: defineTable({
         orgId: v.id("orgs"),
         // Steps 11 and 12 add "note" and "incident" with their tables.
-        feature: v.literal("agency"),
+        feature: v.union(v.literal("agency"), v.literal("note")),
         rev: v.number(),
         effectiveFrom: v.number(),
         presetKey: v.string(),
         presetVersion: v.number(),
         // The feature's overrides validator (a union once others join).
-        overrides: agencyOverridesValidator,
+        overrides: v.union(agencyOverridesValidator, noteOverridesValidator),
         savedBy: v.id("members"),
-    }).index("by_orgId_and_feature_and_effectiveFrom", ["orgId", "feature", "effectiveFrom"]),
+    })
+        // The revision in force at an instant (effective-dated keys).
+        .index("by_orgId_and_feature_and_effectiveFrom", ["orgId", "feature", "effectiveFrom"])
+        // A record's pinned revision (Step 12 incidentReports.settingsRev).
+        .index("by_orgId_and_feature_and_rev", ["orgId", "feature", "rev"]),
+
+    // Daily notes settings (Step 11a, docs/step-11-phase0-domain-model.md
+    // §4.1): one row per org on the settings layer (lib/settings.ts),
+    // written only by an explicit materialize (noteSettings.materialize /
+    // materializeForOrg), never as a side effect. No row = the current
+    // version of mi_afc_dwihn, live; servicePlans.create, save and
+    // applyPreset refuse until it exists. Never deleted (§9).
+    noteSettings: defineTable({
+        orgId: v.id("orgs"),
+        presetKey: v.string(),
+        presetVersion: v.number(),
+        overrides: noteOverridesValidator,
+        rev: v.number(),
+        effectiveFrom: v.number(),
+        updatedBy: v.id("members"),
+        updatedAt: v.number(),
+    }).index("by_orgId", ["orgId"]),
+
+    // One sparse document per home (§4.2): a missing field inherits the
+    // org's. shiftLayouts are effective-dated versions (≤ 10), filed
+    // history never rewritten. Never deleted (§9).
+    noteHomeSettings: defineTable({
+        orgId: v.id("orgs"),
+        homeId: v.id("homes"),
+        shiftLayouts: v.optional(v.array(homeLayoutVersionValidator)),
+        updatedBy: v.id("members"),
+        updatedAt: v.number(),
+    })
+        // At most one per home (.unique()).
+        .index("by_homeId", ["homeId"])
+        .index("by_orgId", ["orgId"]),
+
+    // One row per version of a resident's service plan (§4.3). PHI (goals,
+    // descriptions, CRSP and SC/CM names): fake data only until the BAA.
+    // At most one active version per (resident, effectiveFrom). Patched only
+    // for status (withdraw), confirmedAt/By and usedAt; immutable and not
+    // withdrawable once usedAt is set. Never deleted (§9).
+    servicePlans: defineTable({
+        orgId: v.id("orgs"),
+        residentId: v.id("residents"),
+        status: planStatusValidator,
+        // Home-local "YYYY-MM-DD" (the resident's home at creation).
+        effectiveFrom: v.string(),
+        // "No notes from this date": form unset, the lists empty.
+        notesOff: v.optional(v.literal(true)),
+        form: v.optional(formRefValidator),
+        program: v.optional(serviceTypeValidator),
+        crspName: v.optional(v.string()),
+        scCmName: v.optional(v.string()),
+        goals: v.array(v.string()),
+        authorized: v.array(planAuthorizedValidator),
+        objectives: v.array(planObjectiveValidator),
+        confirmedAt: v.optional(v.number()),
+        confirmedBy: v.optional(v.id("members")),
+        // Set when a note first binds this version (Step 11b).
+        usedAt: v.optional(v.number()),
+        createdBy: v.id("members"),
+    })
+        // The version for a date (.lte(date).order("desc").first()) and
+        // history (.take(100)).
+        .index("by_residentId_and_status_and_effectiveFrom", ["residentId", "status", "effectiveFrom"])
+        // markEnteredInError: .gt("usedAt", 0).first().
+        .index("by_residentId_and_usedAt", ["residentId", "usedAt"])
+        .index("by_orgId", ["orgId"]),
 
     // A monthly weight (Step 10b, §3.5, R 400.691(1)(g)). A mistyped weight
     // is voided, not edited.

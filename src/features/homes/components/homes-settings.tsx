@@ -4,6 +4,7 @@ import { useRef, useState, type RefCallback } from "react";
 import {
   ArchiveIcon,
   CheckIcon,
+  ClipboardListIcon,
   EllipsisIcon,
   HouseIcon,
   PencilIcon,
@@ -29,6 +30,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import { useHomes, type Home } from "../api/use-homes";
 import { timezoneLabel } from "../timezones";
 import { ArchiveHomeDialog } from "./archive-home-dialog";
+import { FacilityDialog } from "./facility-dialog";
 import { HomeDialog } from "./home-dialog";
 
 const SKELETON_ROWS = 3;
@@ -45,6 +47,8 @@ export const HomesSettings = () => {
   const [adding, setAdding] = useState(false);
   const [editTarget, setEditTarget] = useState<Home | null>(null);
   const [editOpen, setEditOpen] = useState(false);
+  const [facilityTarget, setFacilityTarget] = useState<Home | null>(null);
+  const [facilityOpen, setFacilityOpen] = useState(false);
   const [archiveTarget, setArchiveTarget] = useState<Home | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
   // Confirms the last change in words, next to the list it changed.
@@ -70,6 +74,12 @@ export const HomesSettings = () => {
   const startEdit = (home: Home) => {
     setEditTarget(home);
     setEditOpen(true);
+  };
+
+  const startFacility = (home: Home) => {
+    setStatus(null);
+    setFacilityTarget(home);
+    setFacilityOpen(true);
   };
 
   const startArchive = (home: Home) => {
@@ -134,6 +144,7 @@ export const HomesSettings = () => {
               isOnlyHome={homes.length === 1}
               triggerRef={registerTrigger(home._id)}
               onEdit={startEdit}
+              onFacility={startFacility}
               onArchive={startArchive}
             />
           ))}
@@ -153,6 +164,15 @@ export const HomesSettings = () => {
           home={editTarget}
           onSaved={(name) => setStatus(`${name} saved.`)}
           finalFocus={() => triggerFor(editTarget)}
+        />
+      )}
+      {facilityTarget && (
+        <FacilityDialog
+          home={facilityTarget}
+          open={facilityOpen}
+          onOpenChange={setFacilityOpen}
+          onSaved={(name) => setStatus(`Facility details for ${name} saved.`)}
+          finalFocus={() => triggerFor(facilityTarget)}
         />
       )}
       {archiveTarget && (
@@ -180,10 +200,11 @@ interface HomeRowProps {
   isOnlyHome: boolean;
   triggerRef: RefCallback<HTMLButtonElement>;
   onEdit: (home: Home) => void;
+  onFacility: (home: Home) => void;
   onArchive: (home: Home) => void;
 }
 
-const HomeRow = ({ home, isOnlyHome, triggerRef, onEdit, onArchive }: HomeRowProps) => {
+const HomeRow = ({ home, isOnlyHome, triggerRef, onEdit, onFacility, onArchive }: HomeRowProps) => {
   // When an item opens a dialog, the menu must not pull focus back to its
   // trigger; the dialog puts focus inside itself. Escape still returns it.
   const openedDialog = useRef(false);
@@ -220,6 +241,10 @@ const HomeRow = ({ home, isOnlyHome, triggerRef, onEdit, onArchive }: HomeRowPro
           <DropdownMenuItem onClick={openDialog(onEdit)}>
             <PencilIcon aria-hidden="true" />
             Edit
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={openDialog(onFacility)}>
+            <ClipboardListIcon aria-hidden="true" />
+            Facility details
           </DropdownMenuItem>
           <DropdownMenuItem
             variant="destructive"

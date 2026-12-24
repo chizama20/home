@@ -39,9 +39,8 @@ export async function residentsByAgency(ctx: OrgCtx): Promise<{ assigned: Map<st
   return { assigned, unset };
 }
 
-export const agencyFeature = defineSettingsFeature<AgencyValues, AgencyOverrides>({
+export const agencyFeature = defineSettingsFeature<AgencyValues, "agency", AgencyOverrides>({
   feature: "agency",
-  table: "agencySettings",
   presets: AGENCY_PRESETS,
   defaultKey: "mi_agencies",
   // How a report is filed (§2.4): an agency's form and whether it has an
@@ -86,13 +85,12 @@ export const agencyFeature = defineSettingsFeature<AgencyValues, AgencyOverrides
 
 // Every agency (hidden ones included, so residents already on them
 // resolve), the org default, and whether the row exists. `at` resolves the
-// effective-dated fields as of a record's anchor instant.
+// effective-dated fields as of a record's anchor instant. The caller's org.
 export async function getAgencies(
-  ctx: QueryCtx,
-  orgId: Id<"orgs">,
+  ctx: OrgCtx,
   options: { at?: number } = {},
 ): Promise<{ agencies: Agency[]; defaultAgencyKey: string; materialized: boolean; rev: number }> {
-  const resolved = await agencyFeature.resolve(ctx, orgId, options);
+  const resolved = await agencyFeature.resolve(ctx, ctx.orgId, options);
   return {
     agencies: agencyList(resolved.values),
     defaultAgencyKey: resolved.values.defaultAgencyKey,
@@ -110,7 +108,7 @@ export async function checkFundingAgencyKey(
   resident: Pick<Doc<"residents">, "fundingAgencyKey"> | null,
 ): Promise<string> {
   if (key === NO_AGENCY) return key;
-  const { agencies } = await getAgencies(ctx, ctx.orgId);
+  const { agencies } = await getAgencies(ctx);
   const agency = agencies.find((a) => a.key === key);
   if (agency === undefined || (agency.hidden && resident?.fundingAgencyKey !== key)) {
     throw appError("VALIDATION", "Choose a listed agency", "fundingAgencyKey");
