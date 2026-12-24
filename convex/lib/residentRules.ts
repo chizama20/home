@@ -146,7 +146,7 @@ export function cleanMhwinId(value: string): Checked<string | undefined> {
   return text;
 }
 
-const PHONE_PATTERN = /^\+?[0-9 ().-]*[0-9][0-9 ().-]*(\s*(x|ext\.?)\s*[0-9]+)?$/i;
+export const PHONE_PATTERN = /^\+?[0-9 ().-]*[0-9][0-9 ().-]*(\s*(x|ext\.?)\s*[0-9]+)?$/i;
 
 // Digits, spaces, + ( ) - . and an "x" / "ext" extension; stored as typed.
 export function cleanPhone(value: string, field: "phone" | "altPhone"): Checked<string | undefined> {
@@ -336,6 +336,7 @@ export type ResidentRecord = {
   serviceType?: ServiceType;
   insuranceTypes?: InsuranceType[];
   details?: ResidentDetails;
+  fundingAgencyKey?: string;
 };
 
 export type ContactRecord = {

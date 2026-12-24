@@ -14,6 +14,7 @@ import {
   describePeriodRule,
   formatPeriod,
   planPeriodChange,
+  resolveAnchor,
   type PeriodKind,
   type PeriodRule,
 } from "../../../../convex/lib/payPeriods";
@@ -61,10 +62,15 @@ export function anchorProblem(form: PayPeriodForm, settings: PayrollSettings): s
   return null;
 }
 
-// What the save sends: weekly takes the suggested anchor (never asked),
-// every 2 weeks the chosen date, the others none.
+// What the save sends: weekly the anchor the server would store
+// (payPeriods.resolveAnchor: a weekly rule in force keeps its own, so
+// re-saving changes nothing), every 2 weeks the chosen date (checked by
+// anchorProblem first), the others none.
 export function payPeriodArgs(form: PayPeriodForm, settings: PayrollSettings): { kind: PeriodKind; anchorDate?: string } {
-  if (form.kind === "weekly") return { kind: "weekly", anchorDate: suggestedAnchor(settings) };
+  if (form.kind === "weekly") {
+    const anchorDate = resolveAnchor(settings.periods, settings.workweeks, settings.today, settings.hasApprovals, "weekly");
+    return anchorDate === undefined ? { kind: "weekly" } : { kind: "weekly", anchorDate };
+  }
   if (form.kind === "biweekly") return { kind: "biweekly", anchorDate: form.anchorDate };
   return { kind: form.kind };
 }
@@ -90,6 +96,14 @@ export type PayPeriodPreview = {
 export function payPeriodPreview(form: PayPeriodForm, settings: PayrollSettings): PayPeriodPreview | null {
   if (anchorProblem(form, settings) !== null) return null;
   const args = payPeriodArgs(form, settings);
+  const planned = settings.upcoming.period;
+  if (
+    planned !== undefined &&
+    planned.kind === args.kind &&
+    (args.kind === "weekly" || planned.anchorDate === args.anchorDate)
+  ) {
+    return { changed: false, text: `Already planned from ${formatShortDate(planned.effectiveFrom)}.`, transition: null };
+  }
   let plan: ReturnType<typeof planPeriodChange>;
   try {
     plan = planPeriodChange(settings.periods, settings.today, args, settings.hasApprovals);
@@ -125,6 +139,16 @@ export function payPeriodPreview(form: PayPeriodForm, settings: PayrollSettings)
 // from Sun, Jan 17".
 export const upcomingChangeText = (rule: PeriodRule) =>
   `From ${formatShortDate(rule.effectiveFrom)}: ${lowerFirst(describePeriodRule(rule))}`;
+
+// While a workweek change waits: "Overtime weeks start on Sunday through
+// Sat, Jan 16, then on Monday." null with none waiting.
+export function workweekChangeText(settings: PayrollSettings): string | null {
+  const next = settings.upcoming.workweek;
+  if (next === undefined) return null;
+  const inForce = settings.workweeks.filter((w) => w.effectiveFrom <= settings.today);
+  const now = inForce[inForce.length - 1] ?? settings.workweeks[0];
+  return `Overtime weeks start on ${WEEK_START_DAYS[now.startDay]} through ${formatShortDate(addLocalDays(next.effectiveFrom, -1))}, then on ${WEEK_START_DAYS[next.startDay]}.`;
+}
 
 // Before the first approval: start the clock on a workweek's first day so
 // the first week's overtime is complete (§10.17).

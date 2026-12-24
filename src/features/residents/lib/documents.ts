@@ -30,8 +30,19 @@ export const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
 };
 
 // In a sentence: "Downloaded the care agreement".
-export const documentNoun = (type: DocumentType) =>
-  type === "other" ? "a document" : `the ${DOCUMENT_TYPE_LABELS[type].toLowerCase()}`;
+// A type's label mid-sentence: lower case except acronyms ("DNR order").
+const typeInSentence = (type: DocumentType) => {
+  const label = DOCUMENT_TYPE_LABELS[type];
+  return /^[A-Z]{2,}/.test(label) ? label : label.toLowerCase();
+};
+
+// In a sentence: "Downloaded the DNR order", "Opened a document".
+export const documentNoun = (type: DocumentType) => (type === "other" ? "a document" : `the ${typeInSentence(type)}`);
+
+// A document mid-sentence: the admin's title as typed, else its type
+// ("Replace care agreement", "Remove DNR order?").
+export const documentInSentence = (doc: { type: DocumentType; title: string | null }) =>
+  doc.title || typeInSentence(doc.type);
 
 export const VOID_REASON_LABELS: Record<VoidReason, string> = {
   wrong_file: "Wrong file",
@@ -80,10 +91,13 @@ type ListedDocument = DocumentFacts & {
 // The Documents tab: per type in the spec's order, the newest active one
 // first ("current"), older active ones ("earlier", e.g. a newer version
 // kept the old), and removed ones apart. Input is newest completedOn first.
+const newestFirst = <D extends { completedOn: string }>(docs: readonly D[]) =>
+  [...docs].sort((a, b) => b.completedOn.localeCompare(a.completedOn));
+
 export function groupDocuments<D extends ListedDocument>(docs: readonly D[]) {
   const groups: { type: DocumentType; current: D[]; earlier: D[] }[] = [];
   for (const type of DOCUMENT_TYPES) {
-    const active = docs.filter((d) => d.type === type && d.voidedAt === null);
+    const active = newestFirst(docs.filter((d) => d.type === type && d.voidedAt === null));
     if (active.length === 0) continue;
     // "other" documents are each their own thing: none is "earlier".
     groups.push(type === "other" ? { type, current: active, earlier: [] } : { type, current: active.slice(0, 1), earlier: active.slice(1) });
@@ -91,9 +105,22 @@ export function groupDocuments<D extends ListedDocument>(docs: readonly D[]) {
   return { groups, removed: docs.filter((d) => d.voidedAt !== null) };
 }
 
-// The staff-visible DNR order behind "DNR · See order", or null.
-export function dnrOrder<D extends { type: DocumentType }>(docs: readonly D[]): D | null {
-  return docs.find((d) => d.type === "dnrOrder") ?? null;
+// The newest DNR order (by date signed) behind "DNR · See order", or null.
+export function dnrOrder<D extends { type: DocumentType; completedOn: string }>(docs: readonly D[]): D | null {
+  return newestFirst(docs.filter((d) => d.type === "dnrOrder"))[0] ?? null;
+}
+
+// What staff see: the newest document of each type ("other" documents are
+// each their own thing, so all of them), newest first. An older version
+// stays with admins.
+export function newestPerType<D extends { type: DocumentType; completedOn: string }>(docs: readonly D[]): D[] {
+  const seen = new Set<DocumentType>();
+  return newestFirst(docs).filter((d) => {
+    if (d.type === "other") return true;
+    if (seen.has(d.type)) return false;
+    seen.add(d.type);
+    return true;
+  });
 }
 
 // ---- Fetching a file (POST /resident-files, spec §5.3) ----
@@ -139,29 +166,70 @@ export type FetchFileInput = {
 export async function fetchResidentFile(
   input: FetchFileInput,
 ): Promise<{ ok: true; blob: Blob } | { ok: false; failure: FileFailure }> {
-  const doFetch = input.fetchImpl ?? fetch;
-  const attempt = async (token: string | null): Promise<Response | "network"> => {
-    if (token === null) return new Response(null, { status: 401 });
-    try {
-      return await doFetch(`${input.siteUrl.replace(/\/$/, "")}/resident-files`, {
-        method: "POST",
-        cache: "no-store",
-        credentials: "omit",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ orgId: input.orgId, documentId: input.documentId, disposition: input.disposition }),
-      });
-    } catch {
-      return "network";
-    }
-  };
+  // Anything that throws (a refresh that fails, a body that can't be read,
+  // a refused type) is a failure the viewer can show, never a hang.
+  try {
+    const doFetch = input.fetchImpl ?? fetch;
+    const attempt = async (token: string | null): Promise<Response | "network"> => {
+      if (token === null) return new Response(null, { status: 401 });
+      try {
+        return await doFetch(`${input.siteUrl.replace(/\/$/, "")}/resident-files`, {
+          method: "POST",
+          cache: "no-store",
+          credentials: "omit",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ orgId: input.orgId, documentId: input.documentId, disposition: input.disposition }),
+        });
+      } catch {
+        return "network";
+      }
+    };
 
-  let response = await attempt(await input.getToken());
-  if (response === "network" || response.status === 401) {
-    response = await attempt(await input.refreshToken());
+    let response = await attempt(await input.getToken());
+    if (response === "network" || response.status === 401) {
+      response = await attempt(await input.refreshToken());
+    }
+    if (response === "network") return { ok: false, failure: "network" };
+    if (!response.ok) return { ok: false, failure: response.status };
+    return { ok: true, blob: safeBlob(await response.arrayBuffer(), input.contentType) };
+  } catch {
+    return { ok: false, failure: "network" };
   }
-  if (response === "network") return { ok: false, failure: "network" };
-  if (!response.ok) return { ok: false, failure: response.status };
-  return { ok: true, blob: safeBlob(await response.arrayBuffer(), input.contentType) };
+}
+
+// ---- Showing a file ----
+
+// How the viewer shows a file. PDFs go in a frame only on wide screens
+// (iOS renders framed PDFs poorly); elsewhere in a new tab. Images only
+// ever go in an <img>, never a frame or tab.
+export type ViewerMode = "frame" | "newTab" | "image";
+
+export function viewerMode(contentType: DocumentContentType, wide: boolean): ViewerMode {
+  if (contentType !== "application/pdf") return "image";
+  return wide ? "frame" : "newTab";
+}
+
+type UrlApi = { createObjectURL: (blob: Blob) => string; revokeObjectURL: (url: string) => void };
+
+// One open document: its Blob URL and the tab it was opened in, if any.
+// `close` revokes the URL and closes that tab together (on close, on the
+// idle lock and on unmount), so nothing outlives the viewer.
+export function blobSession(blob: Blob, urls: UrlApi = URL) {
+  const url = urls.createObjectURL(blob);
+  let tab: { close: () => void } | null = null;
+  let closed = false;
+  return {
+    url,
+    attachTab: (opened: { close: () => void } | null) => {
+      tab = opened;
+    },
+    close: () => {
+      if (closed) return;
+      closed = true;
+      urls.revokeObjectURL(url);
+      tab?.close();
+    },
+  };
 }
 
 export type { DocumentContentType, DocumentType, VoidReason };

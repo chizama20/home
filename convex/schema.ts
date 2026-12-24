@@ -23,6 +23,7 @@ import {
     timeOffOutcomeValidator,
     timeOffStatusValidator,
 } from "./lib/validators";
+import { agencyOverridesValidator } from "./lib/agencyValidators";
 import {
     accessKindValidator,
     admissionKindValidator,
@@ -107,6 +108,9 @@ const schema = defineSchema({
         // Not cleared when the home is archived; readers treat an archived
         // home as unset.
         primaryHomeId: v.optional(v.id("homes")),
+        // Admin-set title (≤ 20), the default signature title (Steps 11/12);
+        // unset reads as "DCW" (lib/members.ts credentialsOf).
+        credentials: v.optional(v.string()),
     })
         .index("by_userId_and_status", ["userId", "status"])
         .index("by_orgId", ["orgId"])
@@ -124,6 +128,19 @@ const schema = defineSchema({
         address: v.optional(v.string()),
         timezone: v.string(),
         archivedAt: v.optional(v.number()),
+        // Facility facts (Steps 11/12, docs/step-12-phase0-domain-model.md
+        // §3.2): admin-only, never in the staff projections of homes.list /
+        // homes.get; edited through homes.updateFacility.
+        // Certified specialised residential program; unset = yes.
+        specializedResidential: v.optional(v.boolean()),
+        licenseNumber: v.optional(v.string()),
+        phone: v.optional(v.string()),
+        // 1–20.
+        licensedCapacity: v.optional(v.number()),
+        // Unset → the org name.
+        licenseeName: v.optional(v.string()),
+        // The local police non-emergency number (the call-now card).
+        localPolicePhone: v.optional(v.string()),
     })
         .index("by_orgId", ["orgId"])
         // eq("archivedAt", undefined) selects active homes.
@@ -743,6 +760,9 @@ const schema = defineSchema({
         serviceType: v.optional(serviceTypeValidator),
         insuranceTypes: v.optional(v.array(insuranceTypeValidator)),
         details: v.optional(residentDetailsValidator),
+        // Sub-step F: unset = the org's default agency; "none" = no
+        // community mental health funding. Admin-only.
+        fundingAgencyKey: v.optional(v.string()),
         createdBy: v.id("members"),
         updatedAt: v.number(),
     })
@@ -861,6 +881,36 @@ const schema = defineSchema({
         // Orphan-upload cleanup and the double-submit check.
         .index("by_storageId", ["storageId"])
         .index("by_orgId", ["orgId"]),
+
+    // Funding agencies (sub-step F, shared by Steps 11 and 12): one row per
+    // org on the settings layer (lib/settings.ts), materialised at go-live.
+    agencySettings: defineTable({
+        orgId: v.id("orgs"),
+        presetKey: v.string(),
+        presetVersion: v.number(),
+        overrides: agencyOverridesValidator,
+        // Bumped on every save; effectiveFrom is the save time.
+        rev: v.number(),
+        effectiveFrom: v.number(),
+        updatedBy: v.id("members"),
+        updatedAt: v.number(),
+    }).index("by_orgId", ["orgId"]),
+
+    // Every save of a feature settings row, for effective-dated keys
+    // (docs/step-12-phase0-domain-model.md §2.4): a record resolves them
+    // from the revision in force at its anchor instant. Append-only.
+    settingsRevisions: defineTable({
+        orgId: v.id("orgs"),
+        // Steps 11 and 12 add "note" and "incident" with their tables.
+        feature: v.literal("agency"),
+        rev: v.number(),
+        effectiveFrom: v.number(),
+        presetKey: v.string(),
+        presetVersion: v.number(),
+        // The feature's overrides validator (a union once others join).
+        overrides: agencyOverridesValidator,
+        savedBy: v.id("members"),
+    }).index("by_orgId_and_feature_and_effectiveFrom", ["orgId", "feature", "effectiveFrom"]),
 
     // A monthly weight (Step 10b, §3.5, R 400.691(1)(g)). A mistyped weight
     // is voided, not edited.

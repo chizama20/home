@@ -131,6 +131,12 @@ describe("payroll settings", () => {
     expect(rows[0].after).toMatchObject({ effectiveFrom: "2000-01-01" });
   });
 
+  test("re-saving weekly on a weekly org changes nothing (resolveAnchor keeps the anchor)", async () => {
+    const { orgId, admin } = await setup();
+    await admin.mutation(api.payroll.setPayPeriod, { orgId, kind: "weekly" });
+    await expectError(admin.mutation(api.payroll.setPayPeriod, { orgId, kind: "weekly" }), "VALIDATION", undefined);
+  });
+
   test("biweekly needs an anchor on the workweek start day (field anchorDate)", async () => {
     const { orgId, admin } = await setup();
     await expectError(admin.mutation(api.payroll.setPayPeriod, { orgId, kind: "biweekly" }), "VALIDATION", "anchorDate");
@@ -265,6 +271,16 @@ describe("period", () => {
     expect(page.status).toBe("blocked");
     const staffRow = page.rows.find((r) => r.memberId === staffA.memberId)!;
     expect(staffRow.openSince).toBe(at("2026-11-20", "07:00"));
+    // Unscheduled: due 12 h after the clock-in, long past by now15.
+    expect(staffRow).toMatchObject({ openDue: at("2026-11-20", "19:00"), openPastDue: true });
+    const staffDetail = await person(staffA);
+    expect(staffDetail.openPunch).toMatchObject({
+      homeId: orgA.homeId,
+      timezone: TZ,
+      clockInAt: at("2026-11-20", "07:00"),
+      due: at("2026-11-20", "19:00"),
+      pastDue: true,
+    });
     expect(staffRow.blockers).toEqual(["stillClockedIn"]);
     expect(staffRow.checksum).toBeNull();
     const beaRow = page.rows.find((r) => r.memberId === bea.memberId)!;

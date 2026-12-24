@@ -10,6 +10,7 @@ import {
   payPeriodPreview,
   savedText,
   upcomingChangeText,
+  workweekChangeText,
 } from "./pay-period-form";
 
 // Twice a month, Sunday workweeks, today Wed, Jan 6, 2027.
@@ -118,5 +119,51 @@ describe("pay period preview", () => {
     );
     expect(savedText({ effectiveFrom: "2027-01-16" }, true)).toBe("Saved. It takes effect from Sat, Jan 16.");
     expect(savedText({ effectiveFrom: EPOCH_DATE }, false)).toBe("Saved. Every pay period now follows it.");
+  });
+});
+
+describe("weekly, with the server's anchor rule (review M2)", () => {
+  const weekly = { effectiveFrom: EPOCH_DATE, kind: "weekly" as const, anchorDate: "2026-12-27" };
+
+  it("changes nothing when a weekly org opens the form", () => {
+    const s = settings({ periods: [weekly], current: { period: weekly, weekStartDay: 0 } });
+    const form = payPeriodFormOf(s);
+    expect(form.kind).toBe("weekly");
+    expect(payPeriodPreview(form, s)).toMatchObject({ changed: false });
+  });
+
+  it("choosing Weekly again cancels a planned change", () => {
+    const planned = { effectiveFrom: "2027-01-09", kind: "monthly" as const };
+    const s = settings({
+      periods: [weekly, planned],
+      current: { period: weekly, weekStartDay: 0 },
+      upcoming: { period: planned },
+    });
+    expect(payPeriodPreview({ kind: "weekly", anchorDate: "" }, s)?.text).toMatch(/^Cancels the change planned for Sat, Jan 9\./);
+  });
+});
+
+describe("a change already planned (review S6)", () => {
+  it("says so instead of offering to save it again", () => {
+    const planned = { effectiveFrom: "2027-01-16", kind: "monthly" as const };
+    const s = settings({ periods: [...settings().periods, planned], upcoming: { period: planned } });
+    expect(payPeriodPreview({ kind: "monthly", anchorDate: "" }, s)).toEqual({
+      changed: false,
+      text: "Already planned from Sat, Jan 16.",
+      transition: null,
+    });
+  });
+});
+
+describe("workweekChangeText (review S7)", () => {
+  it("names both workweeks while a change waits", () => {
+    const next = { effectiveFrom: "2027-01-17", startDay: 1 };
+    expect(workweekChangeText(settings({ upcoming: { workweek: next }, workweeks: [...settings().workweeks, next] }))).toBe(
+      "Overtime weeks start on Sunday through Sat, Jan 16, then on Monday.",
+    );
+  });
+
+  it("says nothing with no change waiting", () => {
+    expect(workweekChangeText(settings())).toBeNull();
   });
 });

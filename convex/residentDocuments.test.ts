@@ -238,6 +238,20 @@ describe("documents", () => {
     expect(sheet.documents.map((d) => d.documentId)).not.toContain(ids[0]);
   });
 
+  test("the newest DNR order stays on the face sheet past the 50-document cut", async () => {
+    const { t, staffA, admin, orgId, residentId } = await setup();
+    const dnr = await addDocument(t, admin, orgId, residentId, { type: "dnrOrder", completedOn: "2026-03-01" });
+    await addDocument(t, admin, orgId, residentId, { type: "dnrOrder", completedOn: "2025-03-01" });
+    for (let i = 0; i < 50; i++) {
+      await addDocument(t, admin, orgId, residentId, { type: "assessmentPlan", staffCanView: true });
+    }
+    await open(staffA.client, orgId, residentId);
+    const sheet = await staffA.client.query(api.residents.faceSheet, { orgId, residentId });
+    expect(sheet.documents).toHaveLength(50);
+    expect(sheet.documentsTruncated).toBe(true);
+    expect(sheet.documents.map((d) => d.documentId)).toContain(dnr);
+  });
+
   test("void hides a document from staff; setStaffCanView toggles it and audits", async () => {
     const { t, staffA, admin, orgId, residentId } = await setup();
     const plan = await addDocument(t, admin, orgId, residentId, { type: "assessmentPlan" });
@@ -310,6 +324,12 @@ describe("POST /resident-files", () => {
       paginationOpts: { numItems: 10, cursor: null },
     });
     expect(recent.page.map((r) => [r.kind, r.documentType])).toEqual([
+      ["profile", null],
+      ["document_view", "careAgreement"],
+      ["document_download", "careAgreement"],
+    ]);
+    const all = await admin.query(api.residentAccess.forOrg, { orgId, paginationOpts: { numItems: 10, cursor: null } });
+    expect(all.page.map((r) => [r.kind, r.documentType])).toEqual([
       ["profile", null],
       ["document_view", "careAgreement"],
       ["document_download", "careAgreement"],
@@ -399,6 +419,21 @@ describe("POST /resident-files", () => {
     // The last token is still there.
     expect((await fetchFile(staffA.client, { orgId, documentId: dnr, disposition: "inline" })).status).toBe(200);
     expect((await fetchFile(staffA.client, { orgId, documentId: dnr, disposition: "inline" })).status).toBe(429);
+  });
+
+  test("downloads are admin-only: a staff attachment is 404 with no access row and no token", async () => {
+    const { t, staffA, admin, orgId, residentId } = await setup();
+    const dnr = await addDocument(t, admin, orgId, residentId, { type: "dnrOrder" });
+    await t.run(async (ctx) => {
+      await rateLimiter.limit(ctx, "residentFileFetch", { key: staffA.memberId, count: 599 });
+    });
+    const download = await fetchFile(staffA.client, { orgId, documentId: dnr, disposition: "attachment" });
+    expect(download.status).toBe(404);
+    expect(await download.text()).toBe("");
+    expect(await t.run(async (ctx) => ctx.db.query("residentAccessLog").take(10))).toHaveLength(0);
+    // The last token is still there for a view.
+    expect((await fetchFile(staffA.client, { orgId, documentId: dnr, disposition: "inline" })).status).toBe(200);
+    expect((await fetchFile(admin, { orgId, documentId: dnr, disposition: "attachment" })).status).toBe(200);
   });
 
   test("a disallowed Origin is 403 before anything is read: no CORS, no access row", async () => {

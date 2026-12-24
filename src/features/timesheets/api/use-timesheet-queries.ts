@@ -58,12 +58,16 @@ export const usePayrollSettings = (): Loaded<PayrollSettings> => {
 };
 
 // timesheets.period: everyone's hours for a period (null: the most recent
-// one that has ended).
-export const useTimesheetPeriod = (periodStart: string | null): Loaded<TimesheetPeriod> => {
+// one that has ended). `enabled` false (a person's timesheet is open)
+// drops the subscription; the last list stays for when they come back.
+export const useTimesheetPeriod = (periodStart: string | null, enabled: boolean): Loaded<TimesheetPeriod> => {
   const now15 = useNow15();
   const build = useMemo(
-    () => (orgId: Id<"orgs">) => ({ query: api.timesheets.period, args: { orgId, periodStart, now15 } }),
-    [periodStart, now15],
+    () =>
+      enabled
+        ? (orgId: Id<"orgs">) => ({ query: api.timesheets.period, args: { orgId, periodStart, now15 } })
+        : null,
+    [enabled, periodStart, now15],
   );
   const { request, orgId } = useRequest(build);
   return useAdminQuery<TimesheetPeriod>(request, orgId);

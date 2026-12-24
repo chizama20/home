@@ -15,6 +15,7 @@ import {
   planPeriodChange,
   planWorkweekChange,
   previousPeriod,
+  resolveAnchor,
   rulePeriodContaining,
   windowBounds,
   workweekContaining,
@@ -361,5 +362,29 @@ describe("labels", () => {
     expect(formatPeriod({ start: "2027-01-31", end: "2027-02-13" })).toBe("Jan 31 – Feb 13, 2027");
     expect(formatPeriod({ start: "2026-12-27", end: "2027-01-09" })).toBe("Dec 27, 2026 – Jan 9, 2027");
     expect(formatPeriod({ start: "2027-01-16", end: "2027-01-16" })).toBe("Jan 16, 2027");
+  });
+});
+
+describe("resolveAnchor", () => {
+  const sundays = [{ effectiveFrom: EPOCH_DATE, startDay: 0 }];
+  test("weekly keeps the anchor of a weekly rule in force, so a re-save plans no change", () => {
+    const weekly: PeriodRule[] = [{ effectiveFrom: EPOCH_DATE, kind: "weekly", anchorDate: "2026-11-01" }];
+    const anchor = resolveAnchor(weekly, sundays, "2027-01-06", true, "weekly");
+    expect(anchor).toBe("2026-11-01");
+    expect(planPeriodChange(weekly, "2027-01-06", { kind: "weekly", anchorDate: anchor }, true).changed).toBe(false);
+  });
+  test("weekly from another rule: the default anchor", () => {
+    const semi: PeriodRule[] = [{ effectiveFrom: EPOCH_DATE, kind: "semimonthly" }];
+    expect(resolveAnchor(semi, sundays, "2027-01-06", true, "weekly")).toBe("2027-01-17");
+    expect(resolveAnchor(semi, sundays, "2027-01-06", false, "weekly")).toBe("2027-01-03");
+  });
+  test("every 2 weeks needs a date on the workweek start day; others take none", () => {
+    const semi: PeriodRule[] = [{ effectiveFrom: EPOCH_DATE, kind: "semimonthly" }];
+    expect(resolveAnchor(semi, sundays, "2027-01-06", true, "biweekly", "2027-01-17")).toBe("2027-01-17");
+    expect(() => resolveAnchor(semi, sundays, "2027-01-06", true, "biweekly")).toThrow(/first pay period/);
+    expect(() => resolveAnchor(semi, sundays, "2027-01-06", true, "biweekly", "2027-01-18")).toThrow(
+      "Pick a Sunday (your workweek starts on Sunday)",
+    );
+    expect(resolveAnchor(semi, sundays, "2027-01-06", true, "monthly", "2027-01-17")).toBeUndefined();
   });
 });

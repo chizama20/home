@@ -5,16 +5,14 @@ import { v } from "convex/values";
 import { adminMutation, adminQuery } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { appError } from "./lib/errors";
-import { isLocalDate, localDateString, localWeekday } from "./lib/localTime";
-import { defaultAnchor, planPeriodChange } from "./lib/payPeriods";
+import { localDateString } from "./lib/localTime";
+import { planPeriodChange, resolveAnchor } from "./lib/payPeriods";
 import {
   periodKindValidator,
   periodRuleValidator,
   workweekRuleValidator,
 } from "./lib/timesheetValidators";
 import { assertAfterApprovals, hasApprovals, loadPayrollRules, saveRules } from "./lib/timesheets";
-
-const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 // The pay rules for Settings → Payroll. `now15` is the client clock rounded
 // down to 15 minutes; `today` is its date in the payroll zone. The defaults
@@ -78,25 +76,14 @@ export const setPayPeriod = adminMutation({
     const rules = await loadPayrollRules(ctx);
     const today = localDateString(now, rules.timezone);
     const approvals = await hasApprovals(ctx);
-    let anchorDate: string | undefined;
-    if (args.kind === "weekly") {
-      // Weekly in force keeps its anchor, so re-saving it changes nothing.
-      const inForce = rules.periods.filter((p) => p.effectiveFrom <= today).pop()!;
-      anchorDate =
-        inForce.kind === "weekly"
-          ? inForce.anchorDate
-          : defaultAnchor(rules.periods, rules.workweeks, today, approvals);
-    } else if (args.kind === "biweekly") {
-      if (args.anchorDate === undefined || !isLocalDate(args.anchorDate)) {
-        throw appError("VALIDATION", "Pick the date the first pay period starts", "anchorDate");
-      }
-      const startDay = rules.workweeks[rules.workweeks.length - 1].startDay;
-      if (localWeekday(args.anchorDate) !== startDay) {
-        const day = DAY_NAMES[startDay];
-        throw appError("VALIDATION", `Pick a ${day} (your workweek starts on ${day})`, "anchorDate");
-      }
-      anchorDate = args.anchorDate;
-    }
+    const anchorDate = resolveAnchor(
+      rules.periods,
+      rules.workweeks,
+      today,
+      approvals,
+      args.kind,
+      args.anchorDate,
+    );
     const plan = planPeriodChange(
       rules.periods,
       today,

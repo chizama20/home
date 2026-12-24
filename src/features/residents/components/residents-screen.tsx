@@ -1,15 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { EllipsisIcon, PlusIcon } from "lucide-react";
+import { ArrowLeftIcon, EllipsisIcon, PlusIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -24,9 +27,12 @@ import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { localDateString } from "../../../../convex/lib/localTime";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { useArchivedHomes, type ArchivedHome } from "../api/use-archived-homes";
 import { useResidentActions } from "../api/use-resident-actions";
+import { useComplianceInputs } from "../api/use-compliance-inputs";
 import { useListGrant } from "../api/use-resident-grant";
 import { REGISTER_PAGE_SIZE, useRegister, useResidentList } from "../api/use-residents";
+import { formsDueById } from "../lib/compliance-view";
 import { isResidentView, residentViewUrl } from "../lib/resident-view";
 import { AddResidentDialog } from "./add-resident-dialog";
 import { FaceSheetLoading } from "./face-sheet";
@@ -124,13 +130,17 @@ const ResidentsSection = ({ home, resident }: { home: Home; resident: OpenReside
   const isAdmin = role === "admin";
   const grant = useListGrant(home._id);
   const list = useResidentList(home._id, grant.ready);
+  const compliance = useComplianceInputs(home._id, grant.ready);
   const now = useNow(DAY_TICK_MS);
   const today = localDateString(now, home.timezone);
+  const formsDue = useMemo(() => formsDueById(compliance ?? [], today), [compliance, today]);
   const actions = useResidentActions();
   const [adding, setAdding] = useState(false);
   const [tab, setTab] = useState<ResidentTab>("living");
   const [announcement, setAnnouncement] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
+  const archivedHomes = useArchivedHomes();
+  const [archived, setArchived] = useState<ArchivedHome | null>(null);
   const opened = resident.opened;
   useFocusReturn(opened?.residentId ?? null, listRef);
 
@@ -158,6 +168,7 @@ const ResidentsSection = ({ home, resident }: { home: Home; resident: OpenReside
           openId={opened?.residentId ?? null}
           onOpen={(id) => resident.open(id as Id<"residents">)}
           addAction={addButton}
+          formsDue={formsDue}
         />
         {list.truncated && (
           <p className="text-xs text-muted-foreground">Showing the first {list.rows.length} residents.</p>
@@ -186,6 +197,19 @@ const ResidentsSection = ({ home, resident }: { home: Home; resident: OpenReside
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-52">
                 <DropdownMenuItem render={<Link href={subPagePath(slug, "access-log")} />}>Access log</DropdownMenuItem>
+                {archivedHomes.length > 0 && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuGroup>
+                      <DropdownMenuLabel>Archived homes</DropdownMenuLabel>
+                      {archivedHomes.map((h) => (
+                        <DropdownMenuItem key={h._id} onClick={() => setArchived(h)}>
+                          {h.name}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuGroup>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -199,7 +223,9 @@ const ResidentsSection = ({ home, resident }: { home: Home; resident: OpenReside
           aria-label={`Residents at ${home.name}`}
           className={cn("min-w-0 rounded-lg outline-none", isOpen && "max-lg:hidden")}
         >
-          {isAdmin ? (
+          {isAdmin && archived !== null ? (
+            <ArchivedRegister home={archived} onBack={() => setArchived(null)} onOpen={(id) => resident.open(id)} />
+          ) : isAdmin ? (
             <ResidentTabs
               value={tab}
               onValueChange={setTab}
@@ -251,13 +277,47 @@ const ResidentsSection = ({ home, resident }: { home: Home; resident: OpenReside
   );
 };
 
+// An archived home's register (admins): its own list grant, read-only.
+// Opening a resident from it shows their profile beside it as usual.
+const ArchivedRegister = ({
+  home,
+  onBack,
+  onOpen,
+}: {
+  home: ArchivedHome;
+  onBack: () => void;
+  onOpen: (id: Id<"residents">) => void;
+}) => {
+  const grant = useListGrant(home._id);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => headingRef.current?.focus(), []);
+  return (
+    <section aria-labelledby="archived-register" className="space-y-3">
+      <Button variant="ghost" size="lg" className="-ml-2 h-11 md:h-8" onClick={onBack}>
+        <ArrowLeftIcon aria-hidden="true" />
+        Back to current residents
+      </Button>
+      <h2 ref={headingRef} id="archived-register" tabIndex={-1} className="text-base font-semibold break-words outline-none">
+        Register · {home.name} <span className="font-normal text-muted-foreground">(archived)</span>
+      </h2>
+      {grant.error ? (
+        <ResidentsError error={grant.error} what="list" onRetry={grant.retry} />
+      ) : (
+        <ResidentsBoundary what="list">
+          <RegisterPanel home={home} granted={grant.ready} onOpen={onOpen} />
+        </ResidentsBoundary>
+      )}
+    </section>
+  );
+};
+
 // The register reads under the same list grant as the list.
 const RegisterPanel = ({
   home,
   granted,
   onOpen,
 }: {
-  home: Home;
+  home: Pick<Home, "_id" | "name">;
   granted: boolean;
   onOpen: (id: Id<"residents">) => void;
 }) => {

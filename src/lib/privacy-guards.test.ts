@@ -156,6 +156,39 @@ describe("no resident or document id in any URL", () => {
   });
 });
 
+describe("an opened document never outlives the viewer", () => {
+  // Test files fake these APIs; only shipped code counts.
+  const shipped = FILES.filter((file) => file !== __filename && !/\.test\.tsx?$/.test(file));
+  const using = (pattern: RegExp) => shipped.filter((file) => pattern.test(readFileSync(file, "utf8"))).map(rel).sort();
+
+  test("no browser storage that could keep a file: no Cache API, service worker, IndexedDB or sessionStorage", () => {
+    expect(using(/\bcaches\.|\bserviceWorker\b|\bindexedDB\b|\bsessionStorage\b/)).toEqual([]);
+  });
+
+  test("Blob URLs are made only by the document viewer's session, the document download and the timesheet CSV", () => {
+    expect(using(/createObjectURL\s*\(/)).toEqual(
+      [
+        "src/features/residents/api/use-resident-file.ts",
+        "src/features/residents/lib/documents.ts",
+        "src/features/timesheets/lib/download.ts",
+      ].sort(),
+    );
+  });
+
+  test("only the document viewer renders a frame", () => {
+    expect(using(/<iframe\b/)).toEqual(["src/features/residents/components/document-viewer.tsx"]);
+  });
+
+  test("a resident document is saved only under the type-and-date name", () => {
+    const names: string[] = [];
+    for (const file of shipped.filter((f) => /[\\/]residents[\\/]/.test(f))) {
+      for (const match of readFileSync(file, "utf8").matchAll(/\.download\s*=\s*([^;\n]+)/g)) names.push(match[1].trim());
+    }
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((name) => !name.startsWith("documentFilename("))).toEqual([]);
+  });
+});
+
 // The scanner below reads JSX tags with attributes that contain arrow
 // functions (`=>`), so it tracks braces instead of stopping at the first ">".
 function jsxTags(source: string, names: readonly string[]): string[] {

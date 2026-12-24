@@ -92,6 +92,20 @@ const ERROR_FIELDS: Record<AppErrorField, true> = {
   completedOn: true,
   measuredOn: true,
   pounds: true,
+  agencyName: true,
+  shortName: true,
+  caseNumberLabel: true,
+  orrPhone: true,
+  orrFax: true,
+  orrEmail: true,
+  orrHours: true,
+  defaultAgencyKey: true,
+  fundingAgencyKey: true,
+  credentials: true,
+  licenseNumber: true,
+  licensedCapacity: true,
+  licenseeName: true,
+  localPolicePhone: true,
 };
 
 function isErrorCode(value: unknown): value is AppErrorCode {

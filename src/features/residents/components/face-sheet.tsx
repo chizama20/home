@@ -16,7 +16,7 @@ import {
   telHref,
   type Tone,
 } from "../lib/resident-copy";
-import { dnrOrder, documentDates, documentName } from "../lib/documents";
+import { dnrOrder, documentDates, documentName, newestPerType } from "../lib/documents";
 import type { FaceSheet, FaceSheetContact, StaffDocument } from "../types";
 
 interface FaceSheetViewProps {
@@ -103,7 +103,7 @@ export const FaceSheetView = ({
               {sheet.dnrStatus === "dnr" && order && onViewDocument && (
                 <Button variant="outline" className="h-11 md:h-8" onClick={() => onViewDocument(order)}>
                   <FileTextIcon aria-hidden="true" />
-                  See order
+                  See <span className="sr-only">DNR </span>order
                 </Button>
               )}
             </dd>
@@ -147,20 +147,20 @@ export const FaceSheetView = ({
             Documents you can view
           </h3>
           <ul className="divide-y divide-border rounded-lg border border-border bg-card">
-            {sheet.documents.map((doc) => (
+            {newestPerType(sheet.documents).map((doc) => (
               <li key={doc.documentId} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3">
                 <span className="min-w-0">
                   <span className="block text-sm font-medium break-words">{documentName(doc)}</span>
                   <span className="block text-xs text-muted-foreground">{documentDates(doc)}</span>
                 </span>
                 <Button variant="outline" className="h-11 md:h-8" onClick={() => onViewDocument(doc)}>
-                  View
+                  View<span className="sr-only"> {documentName(doc)}</span>
                 </Button>
               </li>
             ))}
           </ul>
           {sheet.documentsTruncated && (
-            <p className="text-xs text-muted-foreground">Showing the newest {sheet.documents.length}. Ask an admin for older ones.</p>
+            <p className="text-xs text-muted-foreground">Showing the newest documents only. Ask an admin for older ones.</p>
           )}
         </section>
       )}

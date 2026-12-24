@@ -237,15 +237,163 @@ A signed or scanned form kept in a Resident's record, such as an assessment plan
 _Avoid_: file, attachment, upload, form (for the stored copy)
 
 **Access Log**:
-The record of who looked at resident information and when: opening a Home's Resident list, opening a Resident, and viewing or downloading a Resident Document. It is written before the information is shown, only Admins can see it, and it is kept for six years. It is separate from the Audit Log, which records changes.
+The record of who looked at resident information and when: opening a Home's Resident list, opening a Resident or their Daily Notes, printing a Resident's records, and viewing or downloading a Resident Document. It is written before the information is shown, only Admins can see it, and it is kept for six years. It is separate from the Audit Log, which records changes.
 _Avoid_: audit log (that's changes), activity, view history, tracking
 
 **Operator Exit**:
 What happens when an Org stops using the app: the Org's Admins download a full copy of their records, the Org is suspended, and after a 30-day wait its data is permanently deleted. It is the only time anything in the app is deleted for good, and only a Platform Admin can start it or call it off.
 _Avoid_: account deletion, cancellation, offboarding, purge
 
+## Daily notes
+
+**Daily Note**:
+The record of the care one Resident received on one Note Day: every Note Entry written for them that day, whether they were away, and the supervisor's Note Review. For DWIHN-funded residents it is the DWIHN Daily Progress Note. There is one per Resident per day, held by one Home.
+_Avoid_: daily log, progress note (for the whole day), chart, shift report
+
+**Note Entry**:
+One staff member's account of one service to one Resident in one Shift Column: when it started and ended, the minutes spent, the Objective, the Task Code, the Progress Code and a short narrative of what happened. The person who wrote it signs it when it is saved. Changing it later keeps the earlier version.
+_Avoid_: log entry, note line, row, record
+
+**Note Form**:
+The Form for a Daily Note: the one a payer requires (such as DWIHN's licensed-setting form) or a generic one. It sets the Services and their billing codes, the Objectives, the Task Codes and Progress Codes, which details each Note Entry must have, and how the note prints. Each version of a Note Form is fixed once published, and a payer's own revision (such as DWIHN's 10.2.2023) is only its display name. A Resident's Funding Agency decides which Note Form their notes use, and every Daily Note keeps the version it was written on.
+_Avoid_: template (in UI copy), paperwork, format
+
+**Service**:
+A kind of billable care a Note Form counts minutes for, such as Community Living Supports (CLS, billed per day as H2016) or Personal Care (PC, billed per day as T1020).
+_Avoid_: service code (for the service itself), program
+
+**Service Plan**:
+The parts of a Resident's plan of service (for DWIHN, the IPOS) that their Daily Notes need: the Note Form, program, case manager, goals, Authorized Minutes and the Objectives staff work on, with the Shift Columns each one belongs to. It changes by a new version that starts on a date. A version some Daily Note already uses never changes.
+_Avoid_: care plan, IPOS (that's the case manager's document), monthly plan, template
+
+**Objective**:
+One area of care in a Service Plan that staff write Note Entries against, such as C1 Meal Preparation or P3 Showering, with the Resident's own wording.
+_Avoid_: goal (goals are the plan's wider aims), task, line item
+
+**Authorized Minutes**:
+How many minutes of each Service a Resident is approved for per day, from their assessment. The day's Note Entries should account for them. Falling short is shown as a warning and never blocks anyone.
+_Avoid_: hours budget, allowance, units
+
+**Task Code**:
+The short code on a Note Entry saying how the care was given (Verbal Prompts, Physical Assist, Hand Over Hand, Independent, …), or that the Resident refused, was at a day program, was in hospital or was on leave. DWIHN calls it the "Task ID".
+_Avoid_: task, activity code
+
+**Progress Code**:
+The short code on a Note Entry saying how the Resident did on that Objective compared with before: increased, same or decreased progress.
+_Avoid_: rating, score, outcome
+
+**Shift Column**:
+One part of a Home's day that Note Entries are grouped under on the daily note: AM, PM or MN (midnight). Each Home names its own shifts for notes, with their times, and each one prints in a Shift Column. A Note Entry's column comes from its start time, not from anyone's scheduled Shift.
+_Avoid_: shift (that's the scheduled work), slot, period
+
+**Note Day**:
+The stretch of time one Daily Note covers: midnight to midnight by default (the billing day), or from the Home's first shift to the same time the next day, such as 7 AM to 7 AM. A change to it starts on a later date, never in the past.
+_Avoid_: business day, shift day, 24-hour period
+
+**Away Day**:
+A Note Day the Resident spent entirely away from the Home, for example in hospital, on leave or on a home visit, recorded with a reason instead of Note Entries. Nothing on an Away Day is billable. Being away for part of a day is recorded with a Note Entry instead.
+_Avoid_: LOA day (LOA is one reason), absence, skip
+
+**Note Review**:
+An Admin checking a Daily Note and its totals and signing it as the supervisor. After that the day changes only through Addenda, and a change marks it for review again. A day reviewed by an Admin who also wrote some of its notes says so when printed.
+_Avoid_: approval, sign-off (in UI copy), lock
+
+**Addendum**:
+A change to a Note Entry once it is locked, either because its day had a Note Review or because the staff member's time to edit it has passed. It is a late Note Entry, a correction of one, or the removal of one. It always has a reason, it is signed by whoever made it, and the original stays visible. An Admin's correction never rewrites a staff member's own words.
+_Avoid_: edit (after review), amendment, override
+
+**Late Entry**:
+A Note Entry saved after the Org's late-entry limit for when the service ended. By default that is the end of the next day. It is labelled late on screen and in print, and is never refused for being late.
+_Avoid_: backdated entry, overdue note
+
+**Clock Check**:
+Comparing a Note Entry's times with its author's Punches at that Home. A Note Entry outside any Punch gets a warning when it is saved and appears on the Admin's list. It is never blocked, because the Punches themselves can still be corrected.
+_Avoid_: EVV, verification, overlap check
+
 ## Records
 
 **Audit Log**:
-An append-only record of every mutation to org-owned data. Records who (Member), what (action string + before/after snapshots), and when. Never contains passwords, tokens, or auth secrets. Retained for six years.
+An append-only record of every mutation to org-owned data. Records who (Member), what (action string + before/after snapshots), and when. Never contains passwords, tokens, auth secrets or resident information such as Note Entry narratives. Retained for six years, except rows about Daily Notes, which are kept seven years like the notes themselves.
 _Avoid_: Activity log, change log, history
+
+## Incident reports (Step 12)
+
+**Incident**:
+Something that happened to a Resident that must be written down: harm to body or mind, an unexpected death, being displaced by a fire or disaster, going missing, or any other unusual event the Resident's funding agency wants recorded.
+_Avoid_: accident (on its own), event (that's the Incident Event), occurrence
+
+**Incident Report**:
+The written record of one Incident for one person directly involved, normally a Resident, laid out like the LARA form BCHS-4607. When several Residents are involved, each gets their own Incident Report, and the others appear on it by initials. Staff write accounts; Admins complete and file the report.
+_Avoid_: BCAL-4607 (the old form number), incident form, write-up, ticket
+
+**Incident Event**:
+One occurrence that led to several linked Incident Reports, one per Resident involved. Only Admins see the link, and it is never printed.
+_Avoid_: group incident, multi-incident, case
+
+**Statement**:
+One Staff member's own account of an Incident: what they saw and what they did, signed and timestamped when sent. Once sent it is never changed; more detail goes in an addition. An Admin can copy it to another report on the same Resident, and the original is kept and marked as moved. Staff see only their own.
+_Avoid_: witness form, note, flag
+
+**Filed Report**:
+An Incident Report signed by the licensee or a Licensee Designee, which freezes a copy as version 1. It is never edited in place: later changes are Amendments.
+_Avoid_: submitted (that's a report sent to Admins but not yet filed), closed, final
+
+**Amendment**:
+A later version of a Filed Report, made with a reason and signed again. Earlier versions stay viewable and printable.
+_Avoid_: edit, correction, revision (in UI copy)
+
+**Office of Recipient Rights (ORR)**:
+The rights office of a Resident's community mental health agency (for DWIHN residents, DWIHN's ORR), which must receive incident reports, by fax within 24 hours for DWIHN.
+_Avoid_: ORC, rights department, recipient rights (alone)
+
+**Funding Agency**:
+The community mental health agency that funds a Resident's services: DWIHN by default, with others added under Settings → Organization → Funding agencies. It decides which ORR is told, which Incident Form prints and which Note Form a Resident's Daily Notes use. A Resident may have none.
+_Avoid_: payer, CMH (alone), insurer, placing agency (that's a contact)
+
+**Recipient Rule**:
+A setting that says who must be told about an Incident Report, when it is suggested, how soon, and how (phone, fax, mail, in person, portal). Presets come with rules for the ORR, the representative or guardian, the case manager, APS, the police, the physician, the licensing consultant and the fire department. The rules the law requires (APS, the ORR by phone, and the police for a missing Resident or suspected criminal abuse) can be renamed but never turned off. An Org can add its own recipients, without deadlines.
+_Avoid_: notification setting, alert rule, contact rule
+
+**Notification Log**:
+The append-only record, on each Incident Report, of who was told, when, how and by whom, or why telling them was not needed. A wrong entry is voided and added again, never edited. It is the checklist an Admin works through.
+_Avoid_: notifications (that's the in-app inbox), send history, fax log
+
+**Accounting of Disclosures**:
+The list, per Resident, of the times their information was given to outside bodies such as the ORR, APS, the police or LARA, drawn from the Notification Log, which a Resident can ask for under HIPAA. Telling a guardian, case manager or physician is not included.
+_Avoid_: disclosure log, audit, access log (that's who viewed)
+
+**Deadline Anchor**:
+The moment a Recipient Rule's deadline counts from: when the Incident happened, when someone found out about it, when the search for a missing Resident began, or when LARA asked for the report. Each rule has its own, so an Incident found out about late can already be overdue under a rule that counts from when it happened.
+_Avoid_: clock start, report time, created at
+
+**Call-Now Card**:
+The prompt shown to anyone writing an Incident Report about suspected abuse or neglect, a missing Resident, a death or a fire, with the numbers to call right away. It never blocks the report and never waits for an Admin.
+_Avoid_: alert, warning, escalation
+
+**Elopement**:
+A Resident whose plan requires supervision to leave being missing without notice or supervision. Staff search at once, and call the police if the Resident is not found within 30 minutes. A Resident marked free to come and go is "missing", not eloped.
+_Avoid_: AWOL, runaway, wandering (in records)
+
+**Preset**:
+A bundle of setting values supplied with the app, such as "Michigan AFC · LARA + DWIHN" version 1, that an Org's settings start from. The Org's changes are kept on top of it. A newer version of the Preset never changes the Org's settings unless an Admin applies it. Shared with Daily notes.
+_Avoid_: template, form (that's a printed document), default (alone), profile
+
+**Form**:
+The definition of a printed document: its sections, fields, labels and layout. Each version is fixed once published. An Incident Form and a Note Form are both Forms. A Preset may name the Form to use, but a Form is not a setting.
+_Avoid_: template (in UI copy), preset, PDF
+
+**Incident Form**:
+The Form an Incident Report prints on: by default the combined LARA BCHS-4607 and DWIHN form, or LARA only, or another Funding Agency's form. A Filed Report keeps the layout it was filed with.
+_Avoid_: form preset, form version, PDF template, style
+
+**Call Record**:
+A note made by the person writing an Incident Report that they phoned someone, such as "I called APS at 2:14 AM". It is kept as written, separate from their Statement, and an Admin confirms it in the Notification Log.
+_Avoid_: call log, phone note
+
+**Facility Details**:
+The licensing facts about a Home that its printed forms need: license number, phone, licensed capacity, whether it is certified as a specialised residential program, the licensee's name and the local police number. Only Admins see and edit them.
+_Avoid_: home settings, home profile
+
+**Licensee Designee**:
+The person who signs an Incident Report for the licensee. By default any Admin; an Org can limit it to named people.
+_Avoid_: reviewer, supervisor, approver

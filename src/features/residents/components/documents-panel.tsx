@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, type ComponentProps } from "react";
-import { EllipsisIcon, FileTextIcon, PlusIcon } from "lucide-react";
+import { useState, type ComponentProps, type RefObject } from "react";
+import { ChevronDownIcon, EllipsisIcon, FileTextIcon, PlusIcon } from "lucide-react";
 
 import { FormAlert } from "@/components/form-alert";
 import {
@@ -29,31 +29,39 @@ import { getErrorMessage } from "@/lib/errors";
 import {
   DOCUMENT_TYPE_LABELS,
   documentDates,
+  documentInSentence,
   documentName,
   groupDocuments,
   VOID_REASON_LABELS,
 } from "../lib/documents";
-import type { AdminDocument, VoidReason } from "../types";
+import type { AdminDocument, DocumentType, VoidReason } from "../types";
 import { Field, MoreOptions } from "./form-parts";
 
 interface DocumentsPanelProps {
   documents: readonly AdminDocument[];
   // Moved-out residents keep their documents; only entered-in-error locks.
   editable: boolean;
+  // Focus lands here after a removal or replace (the row's own button is gone).
+  addRef: RefObject<HTMLButtonElement | null>;
+  headingRef: RefObject<HTMLHeadingElement | null>;
   onAdd: () => void;
   onView: (doc: AdminDocument) => void;
   onDownload: (doc: AdminDocument) => void;
   onReplace: (doc: AdminDocument) => void;
   onRemove: (doc: AdminDocument) => void;
-  onToggleStaff: (doc: AdminDocument, staffCanView: boolean) => void;
+  // Rejects when it couldn't be changed.
+  onToggleStaff: (doc: AdminDocument, staffCanView: boolean) => Promise<void>;
 }
 
-// Admins: the resident's documents by type, newest first; earlier versions
-// and removed ones behind More options. Each row says when it was signed
-// and, for annual forms, when the next is due.
+// Admins: the resident's documents by type, newest first. Each type's
+// earlier versions sit behind "2 earlier" under it; removed ones behind
+// "Show removed". Each row says when it was signed and, for annual forms,
+// when the next is due.
 export const DocumentsPanel = ({
   documents,
   editable,
+  addRef,
+  headingRef,
   onAdd,
   onView,
   onDownload,
@@ -61,9 +69,27 @@ export const DocumentsPanel = ({
   onRemove,
   onToggleStaff,
 }: DocumentsPanelProps) => {
-  const [showAll, setShowAll] = useState(false);
+  const [expanded, setExpanded] = useState<ReadonlySet<DocumentType>>(new Set());
+  const [showRemoved, setShowRemoved] = useState(false);
+  const [toggleError, setToggleError] = useState<string | null>(null);
+  const [hidingDnr, setHidingDnr] = useState<AdminDocument | null>(null);
   const { groups, removed } = groupDocuments(documents);
-  const earlierCount = groups.reduce((n, g) => n + g.earlier.length, 0);
+
+  const toggle = (doc: AdminDocument, on: boolean) => {
+    setToggleError(null);
+    return onToggleStaff(doc, on).catch(() => setToggleError("Could not change who can view it. Try again."));
+  };
+  const changeStaff = (doc: AdminDocument, on: boolean) => {
+    // Hiding a DNR order from staff is the one change that needs a second look.
+    if (doc.type === "dnrOrder" && !on) setHidingDnr(doc);
+    else void toggle(doc, on);
+  };
+  const flip = (type: DocumentType) =>
+    setExpanded((open) => {
+      const next = new Set(open);
+      if (!next.delete(type)) next.add(type);
+      return next;
+    });
 
   const row = (doc: AdminDocument, faded = false) => (
     <li key={doc.documentId} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
@@ -85,7 +111,7 @@ export const DocumentsPanel = ({
         {doc.voidedAt === null && doc.staffCanView && <Badge variant="outline">Staff can view</Badge>}
         {doc.voidedAt === null && (
           <Button variant="outline" className="h-11 md:h-8" onClick={() => onView(doc)}>
-            View
+            View<span className="sr-only"> {documentName(doc)}</span>
           </Button>
         )}
         {doc.voidedAt === null && editable && (
@@ -97,7 +123,7 @@ export const DocumentsPanel = ({
             <DropdownMenuContent align="end" className="w-56">
               <DropdownMenuItem onClick={() => onDownload(doc)}>Download</DropdownMenuItem>
               <DropdownMenuItem onClick={() => onReplace(doc)}>Replace</DropdownMenuItem>
-              <DropdownMenuCheckboxItem checked={doc.staffCanView} onCheckedChange={(on) => onToggleStaff(doc, on)}>
+              <DropdownMenuCheckboxItem checked={doc.staffCanView} onCheckedChange={(on) => changeStaff(doc, on)}>
                 Staff can view
               </DropdownMenuCheckboxItem>
               <DropdownMenuSeparator />
@@ -114,16 +140,18 @@ export const DocumentsPanel = ({
   return (
     <section aria-labelledby="resident-documents" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id="resident-documents" className="text-sm font-semibold">
+        <h3 id="resident-documents" ref={headingRef} tabIndex={-1} className="text-sm font-semibold outline-none">
           Documents
         </h3>
         {editable && (
-          <Button size="lg" className="h-11 md:h-8" onClick={onAdd}>
+          <Button ref={addRef} size="lg" className="h-11 md:h-8" onClick={onAdd}>
             <PlusIcon aria-hidden="true" />
             Add document
           </Button>
         )}
       </div>
+
+      {toggleError && <FormAlert>{toggleError}</FormAlert>}
 
       {groups.length === 0 ? (
         <div className="flex items-start gap-3 rounded-lg border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
@@ -132,30 +160,72 @@ export const DocumentsPanel = ({
         </div>
       ) : (
         <ul className="divide-y divide-border rounded-lg border border-border bg-card">
-          {groups.flatMap((group) => group.current.map((doc) => row(doc)))}
+          {groups.flatMap((group) => {
+            const open = expanded.has(group.type);
+            const listId = `earlier-${group.type}`;
+            return [
+              ...group.current.map((doc) => row(doc)),
+              ...(group.earlier.length === 0
+                ? []
+                : [
+                    <li key={`${group.type}-earlier`} className="px-2 py-1">
+                      <Button
+                        variant="ghost"
+                        className="h-11 text-muted-foreground md:h-8"
+                        aria-expanded={open}
+                        aria-controls={open ? listId : undefined}
+                        onClick={() => flip(group.type)}
+                      >
+                        <ChevronDownIcon aria-hidden="true" className={open ? "rotate-180" : undefined} />
+                        {group.earlier.length} earlier
+                        <span className="sr-only"> {DOCUMENT_TYPE_LABELS[group.type]}</span>
+                      </Button>
+                      {open && (
+                        <ul id={listId} className="divide-y divide-border border-t border-border">
+                          {group.earlier.map((doc) => row(doc, true))}
+                        </ul>
+                      )}
+                    </li>,
+                  ]),
+            ];
+          })}
         </ul>
       )}
 
-      {(earlierCount > 0 || removed.length > 0) && (
-        <MoreOptions open={showAll} onOpenChange={setShowAll} label="Show earlier and removed">
-          {earlierCount > 0 && (
-            <div className="space-y-2">
-              <h4 className="text-xs font-medium text-muted-foreground">Earlier versions</h4>
-              <ul className="divide-y divide-border rounded-lg border border-border bg-card">
-                {groups.flatMap((group) => group.earlier.map((doc) => row(doc, true)))}
-              </ul>
-            </div>
-          )}
-          {removed.length > 0 && (
-            <div className="space-y-2">
-              <h4 className="text-xs font-medium text-muted-foreground">Removed</h4>
-              <ul className="divide-y divide-border rounded-lg border border-border bg-card">
-                {removed.map((doc) => row(doc, true))}
-              </ul>
-            </div>
-          )}
+      {removed.length > 0 && (
+        <MoreOptions open={showRemoved} onOpenChange={setShowRemoved} label="Show removed">
+          <ul className="divide-y divide-border rounded-lg border border-border bg-card">
+            {removed.map((doc) => row(doc, true))}
+          </ul>
         </MoreOptions>
       )}
+
+      <AlertDialog open={hidingDnr !== null} onOpenChange={(open) => !open && setHidingDnr(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Hide the DNR order from staff?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Staff won&apos;t be able to see this DNR order in an emergency.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel size="lg" className="h-11">
+              Keep it visible
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              size="lg"
+              className="h-11"
+              onClick={() => {
+                if (hidingDnr) void toggle(hidingDnr, false);
+                setHidingDnr(null);
+              }}
+            >
+              Hide from staff
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 };
@@ -168,7 +238,7 @@ interface RemoveDocumentDialogProps {
 }
 
 // "Remove" hides a document from lists and staff; the file is kept and
-// admins can still see it under "Show earlier and removed".
+// admins can still see it under "Show removed".
 export const RemoveDocumentDialog = ({ doc, onOpenChange, onConfirm, finalFocus }: RemoveDocumentDialogProps) => {
   const [reason, setReason] = useState<VoidReason>("wrong_file");
   const [pending, setPending] = useState(false);
@@ -196,7 +266,7 @@ export const RemoveDocumentDialog = ({ doc, onOpenChange, onConfirm, finalFocus 
     <AlertDialog open={doc !== null} onOpenChange={change}>
       <AlertDialogContent finalFocus={finalFocus}>
         <AlertDialogHeader>
-          <AlertDialogTitle>Remove {doc ? documentName(doc).toLowerCase() : "document"}?</AlertDialogTitle>
+          <AlertDialogTitle>Remove {doc ? documentInSentence(doc) : "document"}?</AlertDialogTitle>
           <AlertDialogDescription>
             It disappears from the list and from staff. The file is kept in the record.
           </AlertDialogDescription>

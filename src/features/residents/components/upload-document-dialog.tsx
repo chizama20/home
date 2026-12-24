@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type ChangeEvent, type ComponentProps, type FormEvent } from "react";
 import { CameraIcon, FileUpIcon } from "lucide-react";
 
 import { FormAlert } from "@/components/form-alert";
@@ -21,7 +21,7 @@ import {
   DOCUMENT_TITLE_MAX,
   DOCUMENT_TYPE_LABELS,
   DOCUMENT_TYPES,
-  documentName,
+  documentInSentence,
   fileProblem,
   fileSize,
 } from "../lib/documents";
@@ -40,25 +40,44 @@ interface UploadDocumentDialogProps {
   dob: string;
   // Uploads and records it; rejects with the server's error.
   onSave: (doc: NewDocument) => Promise<void>;
+  finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"];
 }
 
 const FIELDS = ["how", "documentType", "completedOn", "file", "title"] as const;
 
 // Add a document (or replace one). Type, date, file; the title and "Staff
 // can view" wait under More options. Nothing is uploaded until Save.
-export const UploadDocumentDialog = ({ open, onOpenChange, replacing, today, dob, onSave }: UploadDocumentDialogProps) => (
-  <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
-      <DialogHeader>
-        <DialogTitle>{replacing ? `Replace ${documentName(replacing).toLowerCase()}` : "Add document"}</DialogTitle>
-        <DialogDescription>A PDF, JPG or PNG under 15 MB.</DialogDescription>
-      </DialogHeader>
-      <UploadForm replacing={replacing} today={today} dob={dob} onSave={onSave} onDone={() => onOpenChange(false)} />
-    </DialogContent>
-  </Dialog>
-);
+export const UploadDocumentDialog = ({
+  open,
+  onOpenChange,
+  replacing,
+  today,
+  dob,
+  onSave,
+  finalFocus,
+}: UploadDocumentDialogProps) => {
+  // While uploading, Escape and outside clicks don't close the dialog.
+  const [saving, setSaving] = useState(false);
+  const save = (doc: NewDocument) => {
+    setSaving(true);
+    return onSave(doc).finally(() => setSaving(false));
+  };
+  return (
+    <Dialog open={open} onOpenChange={(next) => (next || !saving) && onOpenChange(next)}>
+      <DialogContent finalFocus={finalFocus} className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{replacing ? `Replace ${documentInSentence(replacing)}` : "Add document"}</DialogTitle>
+          <DialogDescription>A PDF, JPG or PNG under 15 MB.</DialogDescription>
+        </DialogHeader>
+        <UploadForm replacing={replacing} today={today} dob={dob} onSave={save} onDone={() => onOpenChange(false)} />
+      </DialogContent>
+    </Dialog>
+  );
+};
 
-type UploadFormProps = Pick<UploadDocumentDialogProps, "replacing" | "today" | "dob" | "onSave"> & { onDone: () => void };
+type UploadFormProps = Pick<UploadDocumentDialogProps, "replacing" | "today" | "dob" | "onSave"> & {
+  onDone: () => void;
+};
 
 const UploadForm = ({ replacing, today, dob, onSave, onDone }: UploadFormProps) => {
   const [how, setHow] = useState<"newer" | "wrongFile" | null>(null);
@@ -82,15 +101,26 @@ const UploadForm = ({ replacing, today, dob, onSave, onDone }: UploadFormProps) 
       : completedOn < dob
         ? { completedOn: "The date is before the date of birth" }
         : {}),
-    ...(file === null ? { file: "Take a photo or choose a file" } : fileProblem(file) ? { file: fileProblem(file)! } : {}),
+    ...(file === null
+      ? { file: "Take a photo or choose a file" }
+      : fileProblem(file)
+        ? { file: fileProblem(file)! }
+        : {}),
     ...(type === "other" && title.trim() === "" && { title: "Give it a short name" }),
-    ...(title.trim().length > DOCUMENT_TITLE_MAX && { title: `Keep it to ${DOCUMENT_TITLE_MAX} characters or fewer` }),
+    ...(title.trim().length > DOCUMENT_TITLE_MAX && {
+      title: `Keep it to ${DOCUMENT_TITLE_MAX} characters or fewer`,
+    }),
   };
-  const errorFor = (key: (typeof FIELDS)[number]) => (checked ? local[key] : undefined) ?? save.fieldError(key);
+  // A file that can't be used says so as soon as it's picked.
+  const shown = (key: (typeof FIELDS)[number]) => checked || (key === "file" && file !== null);
+  const errorFor = (key: (typeof FIELDS)[number]) => (shown(key) ? local[key] : undefined) ?? save.fieldError(key);
+  const unusable = file !== null && fileProblem(file) !== null;
 
-  const pick = (picked: File | undefined) => {
+  const pick = (e: ChangeEvent<HTMLInputElement>) => {
     save.clear();
-    setFile(picked ?? null);
+    setFile(e.target.files?.[0] ?? null);
+    // Picking the same file again (after fixing it) still fires a change.
+    e.target.value = "";
   };
 
   const onSubmit = (e: FormEvent) => {
@@ -154,7 +184,11 @@ const UploadForm = ({ replacing, today, dob, onSave, onDone }: UploadFormProps) 
               ["wrongFile", "Wrong file", "The old one is removed."],
             ] as const
           ).map(([value, label, hint]) => (
-            <label key={value} htmlFor={`upload-how-${value}`} className="flex min-h-11 cursor-pointer items-start gap-2.5 py-1 text-sm">
+            <label
+              key={value}
+              htmlFor={`upload-how-${value}`}
+              className="flex min-h-11 cursor-pointer items-start gap-2.5 py-1 text-sm"
+            >
               <input
                 id={`upload-how-${value}`}
                 type="radio"
@@ -262,7 +296,7 @@ const UploadForm = ({ replacing, today, dob, onSave, onDone }: UploadFormProps) 
           className="sr-only"
           tabIndex={-1}
           aria-hidden="true"
-          onChange={(e) => pick(e.target.files?.[0])}
+          onChange={pick}
         />
         <input
           ref={chooseRef}
@@ -271,10 +305,14 @@ const UploadForm = ({ replacing, today, dob, onSave, onDone }: UploadFormProps) 
           className="sr-only"
           tabIndex={-1}
           aria-hidden="true"
-          onChange={(e) => pick(e.target.files?.[0])}
+          onChange={pick}
         />
         <p id="upload-file-status" className="text-sm break-words" aria-live="polite">
-          {file ? `Ready: ${file.type === "application/pdf" ? "PDF" : "photo"}, ${fileSize(file.size)}` : ""}
+          {file === null
+            ? ""
+            : unusable
+              ? "Can't use this file."
+              : `Ready: ${file.type === "application/pdf" ? "PDF" : "photo"}, ${fileSize(file.size)}`}
         </p>
         <p id="upload-file-hint" className="text-xs text-muted-foreground">
           Several pages? Use your phone&apos;s scanner to make one PDF.
@@ -308,7 +346,10 @@ const UploadForm = ({ replacing, today, dob, onSave, onDone }: UploadFormProps) 
       </MoreOptions>
 
       <DialogFooter>
-        <DialogClose render={<Button type="button" variant="outline" size="lg" className="h-11" />} disabled={save.pending}>
+        <DialogClose
+          render={<Button type="button" variant="outline" size="lg" className="h-11" />}
+          disabled={save.pending}
+        >
           Cancel
         </DialogClose>
         <Button type="submit" size="lg" className="h-11" disabled={save.pending}>

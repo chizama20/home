@@ -9,10 +9,12 @@
 
 | | |
 |---|---|
-| **Current step** | **Step 8 ✅** · **9a** screens → UI review · **10a** UI review fixes · **10b** screens · **11 + 12** research done, Baba's 14 + 14 questions open |
-| **Next action** | 10a fixes land → 10a click-through · 9a UI review → fixes → 9a click-through · Baba answers Step 11/12 questions → domain models |
+| **Current step** | **Steps 8, 9a, 10a, 10b ✅** · shared foundation F building → then 11a + 12a in parallel · 10c launch hardening |
+| **Next action** | Commit 9a + 10 once F compiles · F review → 11a + 12a builds · 10c hardening · 9b when the payroll provider file arrives |
+| **Steps 11/12 shared** | Sub-step **F** (shared foundation, building now): `convex/lib/settings.ts` + `settingsRevisions`, `agencySettings` + `residents.fundingAgencyKey`, `members.credentials`, facility fields on `homes`, `lib/signatures.ts` — source of truth: Step 12 doc §21. Then 11a and 12a in parallel |
+| **Go-live list** | `docs/go-live-checklist.md` — partner agreements (BAAs, DWIHN written answers), legal docs, prod setup, remaining code |
 | **Branch** | `develop` |
-| **Last commit** | `4948321` Step 6c UI + Step 7 (Step 8–10 work is uncommitted on disk) |
+| **Last commit** | Steps 9a + 10a + 10b done (click-throughs passed); shared foundation F in progress (pushed Dec 24) |
 | **Blocked on** | nothing · Baba to-dos (not blocking): domain name, Sunday go-live date, payroll provider + sample import file, licensing-consultant question on home moves / pre-admission forms |
 | **Pace** | Max speed (parallel agents) through Steps 11 and 12 too (Baba, Dec 23: "let's attack 11 and 12 as well"); same quality bar |
 | **Last updated** | Dec 23, 2026 |
@@ -35,11 +37,11 @@
 | 7a | Availability and its warnings | ✅ Done — click-through passed (Baba, Dec 22) |
 | 7b | Time off and the Requests inbox | ✅ Done — click-through passed (Baba, Dec 22) |
 | 8 | Time clock | ✅ Done — 8a + 8b reviewed and fixed, click-through passed (Baba, Dec 23); committed with 9/10 work in progress |
-| 9 | Timesheets | 🔨 Phase 0 ✅ · pure libs (pay periods, overtime math, CSV) ✅ · UI groundwork ✅ · 9a backend ✅ reviewed and fixed (46 tests) · 9a screens wired → UI review → click-through |
-| 10 | Residents and launch readiness | 🔨 Phase 0 ✅ · 10a backend ✅ reviewed and fixed · 10a UI wired + reviewed (privacy design passed; 12 h sign-out loop + idle-gate bypass + focus/announce fixes in progress) · 10b backend ✅ reviewed and fixed (documents + authenticated file route, weights, due dates, checklist, orphan cleanup) · 10b screens next · 10c later |
+| 9 | Timesheets | 🔨 **9a ✅** — backend + UI reviewed and fixed, click-through passed (Baba, Dec 23) · 9b (Payroll ID, provider preset, staff view) waits on the payroll provider + sample file |
+| 10 | Residents and launch readiness | 🔨 **10a ✅ + 10b ✅** — backend + UI reviewed and fixed, click-through passed (Baba, Dec 23) · 10c launch hardening next (CSP enforce, rate limits, final audits) |
 | — | Responsive pass (every screen 320→1920+, 200% zoom) | ✅ code fixes on all built screens (Dec 23); to be confirmed by eye in each click-through |
-| 11 | Daily logs | 🔨 Phase 0 research ✅ (`docs/step-11-phase0-research.md`: H2016/T1020 per-day codes, no EVV, versioned edits, 7-year retention) · waiting on Baba's 14 questions |
-| 12 | Incident reports | 🔨 Phase 0 research ✅ (`docs/step-12-phase0-research.md`: BCHS-4607, DWIHN ORR 24 h fax, one report per resident, call-now prompt) · waiting on Baba's 14 questions |
+| 11 | Daily logs | 🔨 Phase 0 research ✅ (`docs/step-11-phase0-research.md`: H2016/T1020 per-day codes, no EVV, versioned edits, 7-year retention) · defaults taken · domain model ✅ (`docs/step-11-phase0-domain-model.md`: 11a forms/settings/plans · 11b staff entry · 11c review + print) in pre-build review |
+| 12 | Incident reports | 🔨 Phase 0 research ✅ (`docs/step-12-phase0-research.md`: BCHS-4607, DWIHN ORR 24 h fax, one report per resident, call-now prompt) · defaults taken · domain model ✅ (`docs/step-12-phase0-domain-model.md`: 12a report + file · 12b notify/deadlines/print · 12c settings/presets/photos) in pre-build review |
 
 Legend: ✅ done · 🔨 in progress · ⬜ not started · ⛔ blocked
 
@@ -842,6 +844,13 @@ convex/  orgs  homes  members  invites  platform  shifts  shiftRequests  availab
 | Dec 22, 2026 | Daily backups + restore drill before launch + monthly offsite copy; operator exit = full export, 30-day grace, then permanent deletion (the one hard-delete exception); residents move between homes as one record with history (admin only); no inspector logins; current residents typed in by admins after the BAA (no bulk import) |
 | Dec 22, 2026 | Step 10 review outcomes: a home move restarts the assessment plan + care agreement; session = 12 h unused (server) + client idle sign-out shared across tabs, 7-day total cap; only the DNR order document type is staff-visible by default (advance directives admin-only); no resident ids in URLs or names in page titles; operator-exit machinery deferred until an operator gives notice or a second org signs |
 | Dec 12, 2026 | Org status machine: pending→approved/rejected · rejected→approved (platform) · rejected→pending (org admin `resubmit`) · approved→suspended · suspended→approved (`reinstate`); everything else `CONFLICT` |
+| Dec 23, 2026 | Step 8 click-through passed; committed `bce0e6d` together with Steps 9/10 work in progress (Baba: "commit them") |
+| Dec 23, 2026 | Max pace continues through Steps 11 and 12 (Baba: "let's attack 11 and 12 as well") |
+| Dec 23, 2026 | Step 11 + Step 12: Baba took the defaults on all 14 + 14 research questions (see each research doc's "Questions for Baba") |
+| Dec 23, 2026 | **Configurable, not one-size (Baba):** where operators differ (form presets per funder, shift times and day boundary, signature method, send method, notification recipients, event categories, retention), build per-org/per-home settings with a default preset matching Precious AFC/DWIHN/LARA, and turn edge cases into explicit options. Applies to Steps 11–12 and later features |
+| Dec 23, 2026 | Step 11 signing (Baba): until DWIHN confirms e-signatures in writing, the paper note stays the record of truth and the app runs alongside with e-signatures; DWIHN yes → app becomes official, no → "paper" mode (daily print signed at the home); per-entry dual signing deferred |
+| Dec 23, 2026 | Step 11/12 design questions — **recommended defaults applied, awaiting Baba's confirmation**: notes live inside Residents + a Dash card; staff read/write 7 days back; admins may review their own notes (marked on the print); Step 12 Q1–Q7 as recommended, with resident sex and "needs notice to leave" stored on the resident |
+| Dec 23, 2026 | Go-live requirements tracked in `docs/go-live-checklist.md` (partners, legal, vendors, ops, code) |
 
 ---
 
@@ -936,7 +945,8 @@ Findings from reviews, parked under the step that fixes them.
 - [x] 10b: `markEnteredInError` must also refuse when the resident has documents or weights *(done in 10b backend, Dec 23)*
 - [ ] 10c: rate-limit `residents.openProfile` (access log can be flooded) in the launch rate-limit pass
 - [x] 8b: Add a punch for a deactivated member (e.g. their last shift) *(done in 8b review fixes; "No access" label; click-through passed Dec 23)*
-- [ ] 10a: archived homes' registers, `details` extras, post-add prompts, dev double-open dedupe — all moved into the 10a review fixes (Dec 23); tick when they land
+- [x] 10a: `details` extras, post-add prompts, dev double-open dedupe *(done in 10a review fixes, Dec 23)*
+- [ ] 10a: archived homes' registers behind ⋯ — waiting on `homes.listArchived` (backend in progress)
 - [ ] 10b: bind resident uploads to org/member via an upload HTTP action before a second org signs up (today storage ids are unbound; `create` accepts only uploads under 1 h old)
 - [ ] Convex "AI files are out of date" notice — run `npx convex ai-files install` at a quiet moment
 

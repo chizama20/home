@@ -82,6 +82,11 @@ export const ResidentProfile = ({ residentId, today, onClose, announce, moveBack
   const headingRef = useRef<HTMLHeadingElement>(null);
   const addContactRef = useRef<HTMLButtonElement>(null);
   const contactRemoved = useRef(false);
+  const docsAddRef = useRef<HTMLButtonElement>(null);
+  const docsHeadingRef = useRef<HTMLHeadingElement>(null);
+  // Set when a document is removed or replaced: its row (and the menu that
+  // opened the dialog) may be gone, so focus goes to the Documents header.
+  const docGone = useRef(false);
   const ready = grant.ready && !loading && sheet !== undefined;
 
   // Land on the name once the sheet is here (also scrolls it into view).
@@ -110,6 +115,7 @@ export const ResidentProfile = ({ residentId, today, onClose, announce, moveBack
   const activeHomes = (homes ?? []).map((home) => ({ id: home._id as string, name: home.name, timezone: home.timezone }));
   const otherHomes = activeHomes.filter((home) => home.id !== sheet.homeId);
   const homesHereFirst = [...activeHomes.filter((home) => home.id === sheet.homeId), ...otherHomes];
+  const docFocus = () => (docGone.current ? (docsAddRef.current ?? docsHeadingRef.current) : true);
   const openContact = (picked: AdminContact | null, emergency = false) => {
     contactRemoved.current = false;
     setContact(picked);
@@ -204,26 +210,32 @@ export const ResidentProfile = ({ residentId, today, onClose, announce, moveBack
             <DocumentsPanel
               documents={details.documents}
               editable={editable}
+              addRef={docsAddRef}
+              headingRef={docsHeadingRef}
               onAdd={() => {
+                docGone.current = false;
                 setReplacing(null);
                 setDialog("upload");
               }}
               onView={setViewing}
               onDownload={(doc) =>
-                void downloadDocument(doc).then((failure) =>
-                  announce(failure === null ? "Download started." : fileFetchError(failure, true)),
-                )
+                void downloadDocument(doc)
+                  .catch(() => "network" as const)
+                  .then((failure) => announce(failure === null ? "Download started." : fileFetchError(failure, true)))
               }
               onReplace={(doc) => {
+                docGone.current = false;
                 setReplacing(doc);
                 setDialog("upload");
               }}
-              onRemove={setRemovingDoc}
+              onRemove={(doc) => {
+                docGone.current = false;
+                setRemovingDoc(doc);
+              }}
               onToggleStaff={(doc, on) =>
-                void documentActions
+                documentActions
                   .setStaffCanView(doc.documentId, on)
                   .then(done(on ? "Staff can view it now." : "Only admins can view it now."))
-                  .catch(() => announce("Could not change who can view it. Try again."))
               }
             />
           </TabsContent>
@@ -323,18 +335,24 @@ export const ResidentProfile = ({ residentId, today, onClose, announce, moveBack
             replacing={replacing}
             today={today}
             dob={sheet.dob}
+            finalFocus={docFocus}
             onSave={(doc) =>
-              documentActions
-                .upload(residentId, doc)
-                .then(done(replacing ? "Replaced." : addedText(doc.type, doc.completedOn)))
+              documentActions.upload(residentId, doc).then(() => {
+                docGone.current = replacing !== null;
+                announce(replacing ? "Replaced." : addedText(doc.type, doc.completedOn));
+              })
             }
           />
           <RemoveDocumentDialog
             doc={removingDoc}
             onOpenChange={(open) => !open && setRemovingDoc(null)}
+            finalFocus={docFocus}
             onConfirm={(reason) =>
               removingDoc
-                ? documentActions.voidDocument(removingDoc.documentId, reason).then(done("Document removed."))
+                ? documentActions.voidDocument(removingDoc.documentId, reason).then(() => {
+                    docGone.current = true;
+                    announce("Document removed.");
+                  })
                 : Promise.resolve()
             }
           />

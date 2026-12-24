@@ -118,3 +118,20 @@ export function recordRows(record: ChecklistRecord, today: string): RecordRow[] 
     return { item: line.item, label, chip, text: line.detail };
   });
 }
+
+// The admin list's amber "2 forms due" badges: each current resident's
+// count, by residentId, from the same formsDue rule as the Dash. Residents
+// with nothing due are left out.
+export function formsDueById(
+  rows: readonly (ResidentComplianceInputs & { residentId: string })[],
+  today: string,
+): Map<string, number> {
+  const due = new Map<string, number>();
+  for (const row of rows) {
+    const count = formsDue([row], today);
+    if (count > 0) due.set(row.residentId, count);
+  }
+  return due;
+}
+
+export const formsDueBadge = (count: number) => (count === 1 ? "1 form due" : `${count} forms due`);

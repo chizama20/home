@@ -33,8 +33,10 @@ const notFound: Refused = { ok: false, status: 404 };
 
 // Authorizes one file fetch and writes its access row (document_view or
 // document_download) before any byte leaves. Admins: any active document
-// of the org. Staff: only staffCanView documents of current residents at
-// active homes; anything else is the same 404 as a missing document.
+// of the org, viewed or downloaded. Staff: view only (downloads are
+// admin-only), staffCanView documents of current residents at active
+// homes; anything else is the same 404 as a missing document, with no
+// access row and no rate-limit token.
 // Ids arrive as strings from the HTTP body and are normalized here.
 export const authorize = internalMutation({
   args: {
@@ -60,7 +62,7 @@ export const authorize = internalMutation({
       const orgCtx: MutationCtx & { orgId: Id<"orgs">; member: Doc<"members"> } = { ...ctx, orgId, member };
       const document = await ctx.db.get("residentDocuments", documentId);
       if (document === null || document.orgId !== orgId || document.voidedAt !== undefined) return notFound;
-      if (member.role !== "admin" && !document.staffCanView) return notFound;
+      if (member.role !== "admin" && (!document.staffCanView || args.disposition === "attachment")) return notFound;
       const { resident } = await getVisibleResident(orgCtx, document.residentId);
       const { ok } = await rateLimiter.limit(ctx, "residentFileFetch", { key: member._id });
       if (!ok) return { ok: false as const, status: 429 as const };

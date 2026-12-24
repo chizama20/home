@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as agencySettings from "../agencySettings.js";
 import type * as auth from "../auth.js";
 import type * as authCodes from "../authCodes.js";
 import type * as availability from "../availability.js";
@@ -17,6 +18,9 @@ import type * as http from "../http.js";
 import type * as inviteLinks from "../inviteLinks.js";
 import type * as invites from "../invites.js";
 import type * as lib_access from "../lib/access.js";
+import type * as lib_agencies from "../lib/agencies.js";
+import type * as lib_agencyPresets from "../lib/agencyPresets.js";
+import type * as lib_agencyValidators from "../lib/agencyValidators.js";
 import type * as lib_audit from "../lib/audit.js";
 import type * as lib_availabilityRules from "../lib/availabilityRules.js";
 import type * as lib_coverage from "../lib/coverage.js";
@@ -48,10 +52,12 @@ import type * as lib_residentDocumentRules from "../lib/residentDocumentRules.js
 import type * as lib_residentRules from "../lib/residentRules.js";
 import type * as lib_residentValidators from "../lib/residentValidators.js";
 import type * as lib_scheduleWarnings from "../lib/scheduleWarnings.js";
+import type * as lib_settings from "../lib/settings.js";
 import type * as lib_shiftFormat from "../lib/shiftFormat.js";
 import type * as lib_shiftRequests from "../lib/shiftRequests.js";
 import type * as lib_shiftRules from "../lib/shiftRules.js";
 import type * as lib_shifts from "../lib/shifts.js";
+import type * as lib_signatures from "../lib/signatures.js";
 import type * as lib_slug from "../lib/slug.js";
 import type * as lib_timeOff from "../lib/timeOff.js";
 import type * as lib_timeOffRules from "../lib/timeOffRules.js";
@@ -90,6 +96,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  agencySettings: typeof agencySettings;
   auth: typeof auth;
   authCodes: typeof authCodes;
   availability: typeof availability;
@@ -99,6 +106,9 @@ declare const fullApi: ApiFromModules<{
   inviteLinks: typeof inviteLinks;
   invites: typeof invites;
   "lib/access": typeof lib_access;
+  "lib/agencies": typeof lib_agencies;
+  "lib/agencyPresets": typeof lib_agencyPresets;
+  "lib/agencyValidators": typeof lib_agencyValidators;
   "lib/audit": typeof lib_audit;
   "lib/availabilityRules": typeof lib_availabilityRules;
   "lib/coverage": typeof lib_coverage;
@@ -130,10 +140,12 @@ declare const fullApi: ApiFromModules<{
   "lib/residentRules": typeof lib_residentRules;
   "lib/residentValidators": typeof lib_residentValidators;
   "lib/scheduleWarnings": typeof lib_scheduleWarnings;
+  "lib/settings": typeof lib_settings;
   "lib/shiftFormat": typeof lib_shiftFormat;
   "lib/shiftRequests": typeof lib_shiftRequests;
   "lib/shiftRules": typeof lib_shiftRules;
   "lib/shifts": typeof lib_shifts;
+  "lib/signatures": typeof lib_signatures;
   "lib/slug": typeof lib_slug;
   "lib/timeOff": typeof lib_timeOff;
   "lib/timeOffRules": typeof lib_timeOffRules;

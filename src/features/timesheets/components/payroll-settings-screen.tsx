@@ -8,7 +8,7 @@ import { WEEK_START_DAYS } from "@/features/shifts/lib/shift-format";
 import { getErrorMessage } from "@/lib/errors";
 import { usePayrollSettings } from "../api/use-timesheet-queries";
 import { useSetPayPeriod } from "../api/use-set-pay-period";
-import { saveErrorText } from "../lib/pay-period-form";
+import { saveErrorText, workweekChangeText } from "../lib/pay-period-form";
 import { PayPeriodForm } from "./pay-period-form";
 
 // Settings → Payroll (admin, Step 9a §11a): the pay period, and where the
@@ -17,6 +17,7 @@ export const PayrollSettingsScreen = () => {
   const { slug, weekStartDay } = useCurrentOrg();
   const settings = usePayrollSettings();
   const setPayPeriod = useSetPayPeriod();
+  const change = settings.data === undefined ? null : workweekChangeText(settings.data);
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -33,7 +34,8 @@ export const PayrollSettingsScreen = () => {
           Workweek
         </h2>
         <p className="text-sm">
-          Starts on {WEEK_START_DAYS[weekStartDay]}. Overtime counts over 40 hours in a workweek, across every home.
+          {change ?? `Starts on ${WEEK_START_DAYS[weekStartDay]}.`} Overtime counts over 40 hours in a workweek,
+          across every home.
         </p>
         <p className="text-xs text-muted-foreground">
           It&apos;s the same week as the schedule. Change it in{" "}

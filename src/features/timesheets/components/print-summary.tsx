@@ -55,12 +55,11 @@ export const PrintSummary = ({ data, error }: PrintSummaryProps) => {
     ...data.shortWeeks.map(shortWeekNote),
     goLiveNote(data, data.timezone),
   ].filter((n): n is string => n !== null);
-  const sum = data.people.reduce(
-    (acc, p) => {
-      const f = roundedFigures(p.regularMs, p.overtimeMs);
-      return { regular: acc.regular + f.regular, overtime: acc.overtime + f.overtime, total: acc.total + f.total };
-    },
-    { regular: 0, overtime: 0, total: 0 },
+  // The total rounds the exact sum once, so it can differ from adding up
+  // the rounded lines by a hundredth or two; the note says so.
+  const sum = roundedFigures(
+    data.people.reduce((ms, p) => ms + p.regularMs, 0),
+    data.people.reduce((ms, p) => ms + p.overtimeMs, 0),
   );
   const notApproved = data.people.filter((p) => p.approval === null).length;
 
@@ -119,7 +118,7 @@ export const PrintSummary = ({ data, error }: PrintSummaryProps) => {
                     <td className="px-2 py-2 text-right tabular-nums">{f.overtime}</td>
                     <td className="px-2 py-2 text-right font-medium tabular-nums">{f.total}</td>
                     <td className="px-2 py-2 text-right tabular-nums">
-                      {person.scheduledMs > 0 ? hoursText(person.scheduledMs) : "—"}
+                      {person.scheduledMs > 0 ? hoursText(person.scheduledMs) : "None"}
                     </td>
                     <td className="px-2 py-2 text-xs">{homesWords(person)}</td>
                     <td className="py-2 pl-2 text-xs font-medium">{approvalWords(person, data.timezone)}</td>
@@ -161,6 +160,7 @@ export const PrintSummary = ({ data, error }: PrintSummaryProps) => {
               <span className="tabular-nums">{formatHundredths(sum.total)} h</span>
             </li>
           </ul>
+          <p className="mt-2 text-xs text-muted-foreground">Each line is rounded; the total is exact.</p>
         </div>
       )}
     </div>

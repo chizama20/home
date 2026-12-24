@@ -11,6 +11,7 @@ import { writeAudit } from "./lib/audit";
 import { normalizeEmail } from "./lib/emailAddress";
 import { appError } from "./lib/errors";
 import { revokeInvite } from "./lib/invites";
+import { CREDENTIALS_MAX, credentialsOf } from "./lib/members";
 import { flagMissedClockOut, openPunchOf } from "./lib/punches";
 import { openUpcomingShiftsOf } from "./lib/shifts";
 import { cancelPendingRequestsOf } from "./lib/shiftRequests";
@@ -94,6 +95,8 @@ export const list = adminQuery({
         ),
         // The caller's own row, so the UI can label "You".
         isSelf: v.boolean(),
+        // Their title, "DCW" unless an admin set one (sub-step F).
+        credentials: v.string(),
       }),
     ),
     truncated: v.boolean(),
@@ -133,6 +136,7 @@ export const list = adminQuery({
             ? null
             : { _id: home._id, name: home.name, archived: home.archivedAt !== undefined },
         isSelf: member._id === ctx.member._id,
+        credentials: credentialsOf(member),
       });
     }
     result.sort((a, b) => (a.name ?? a.email ?? "").localeCompare(b.name ?? b.email ?? ""));
@@ -164,6 +168,31 @@ export const setRole = adminMutation({
       docId: target._id,
       before: { role: target.role },
       after: { role: args.role },
+    });
+    return null;
+  },
+});
+
+// Sets a member's credentials (their default signature title, ≤ 20, e.g.
+// "DCW", "RN"); null or blank resets to "DCW". Admin only; any status. No
+// change → no write. Audit names the field, not the value.
+export const setCredentials = adminMutation({
+  args: { memberId: v.id("members"), credentials: v.union(v.string(), v.null()) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const member = await getOwned(ctx, "members", args.memberId);
+    const trimmed = args.credentials?.trim() ?? "";
+    if (trimmed.length > CREDENTIALS_MAX) {
+      throw appError("VALIDATION", `Keep it to ${CREDENTIALS_MAX} characters or fewer`, "credentials");
+    }
+    const next = trimmed === "" ? undefined : trimmed;
+    if (next === member.credentials) return null;
+    await ctx.db.patch("members", member._id, { credentials: next });
+    await writeAudit(ctx, {
+      action: "members.setCredentials",
+      table: "members",
+      docId: member._id,
+      after: { memberId: member._id, changed: ["credentials"] },
     });
     return null;
   },

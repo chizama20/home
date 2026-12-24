@@ -314,6 +314,40 @@ export function defaultAnchor(
   return firstOnOrAfter(addLocalDays(periodContaining(kept, today).end, 1), startDay);
 }
 
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+// The anchor a pay period save stores, shared by payroll.setPayPeriod and
+// the settings form so both agree on "Nothing changed". Weekly: the anchor
+// of a weekly rule already in force today (so re-saving changes nothing),
+// else defaultAnchor. Every 2 weeks: `anchorDate`, required, on the
+// workweek start day (VALIDATION, field anchorDate). Twice a month and
+// monthly: none (anchorDate ignored).
+export function resolveAnchor(
+  rules: readonly PeriodRule[],
+  weeks: readonly WorkweekRule[],
+  today: string,
+  hasApprovals: boolean,
+  kind: PeriodKind,
+  anchorDate?: string,
+): string | undefined {
+  if (kind === "weekly") {
+    const inForce = rules[versionIndex(rules, today)];
+    return inForce.kind === "weekly" && inForce.anchorDate !== undefined
+      ? inForce.anchorDate
+      : defaultAnchor(rules, weeks, today, hasApprovals);
+  }
+  if (kind !== "biweekly") return undefined;
+  if (anchorDate === undefined || !isLocalDate(anchorDate)) {
+    throw appError("VALIDATION", "Pick the date the first pay period starts", "anchorDate");
+  }
+  const startDay = weeks[weeks.length - 1].startDay;
+  if (localWeekday(anchorDate) !== startDay) {
+    const day = DAY_NAMES[startDay];
+    throw appError("VALIDATION", `Pick a ${day} (your workweek starts on ${day})`, "anchorDate");
+  }
+  return anchorDate;
+}
+
 // "Twice a month (1st–15th, 16th–end)", "Every 2 weeks, from Sun, Jan 17",
 // "Weekly (Sun–Sat)", "Monthly".
 export function describePeriodRule(rule: Pick<PeriodRule, "kind" | "anchorDate">): string {

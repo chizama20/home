@@ -63,10 +63,10 @@ export type NoClockInItem = {
   unscheduledPunch: { punchId: string; clockInAt: number; clockOutAt: number | null } | null;
   // Marked "Didn't work" (can be undone until approval).
   settled: boolean;
-  // Covered by an approved timesheet ("Jan 16 – 31, 2027"): settle it by
-  // reopening that one. Optional until the 9a review fix lands.
-  locked?: boolean;
-  lockedByLabel?: string | null;
+  // Covered by an approved timesheet: settle it by reopening that one
+  // ("Jan 16 – 31, 2027"; null: this period's own).
+  locked: boolean;
+  lockedByLabel: string | null;
 };
 
 // timesheets.period → rows[]: one person's period.
@@ -80,6 +80,10 @@ export type TimesheetRow = {
   scheduledMs: number;
   // An open punch's clockInAt: the client adds the running time.
   openSince: number | null;
+  // When that punch is past due, and whether it is (by now15): before
+  // then they're still on shift and there's nothing to set.
+  openDue: number | null;
+  openPastDue: boolean;
   labels: RowLabels;
   approval: ApprovalState;
   blockers: BlockerCode[];
@@ -106,6 +110,7 @@ export type TimesheetPeriod = {
 // One day-segment of a punch (timesheets.person → days[].segments[]).
 export type PersonSegment = {
   punchId: string;
+  homeId: string;
   homeName: string;
   // The home's zone: punch times read in it.
   timezone: string;
@@ -123,6 +128,24 @@ export type PersonSegment = {
 };
 
 export type PersonDay = { date: string; segments: PersonSegment[] };
+
+// A punch from before the period, in its first workweek: it counts toward
+// that week's 40 hours but isn't paid in this period. Edit while unlocked.
+export type EarlierPunch = {
+  punchId: string;
+  // Its payroll-zone day.
+  date: string;
+  homeId: string;
+  homeName: string;
+  timezone: string;
+  clockInAt: number;
+  clockOutAt: number;
+  countedFrom: number;
+  countedTo: number;
+  flags: PunchFlags;
+  shift?: ShiftTimes;
+  locked: boolean;
+};
 
 export type PersonWeek = {
   start: string;
@@ -162,7 +185,17 @@ export type PersonPeriod = {
   totalMs: number;
   scheduledMs: number;
   openSince: number | null;
+  // Their open punch, if any, and when it's due (Set clock-out once past).
+  openPunch: {
+    punchId: string;
+    homeId: string;
+    timezone: string;
+    clockInAt: number;
+    due: number | null;
+    pastDue: boolean;
+  } | null;
   days: PersonDay[];
+  earlierInWorkweek: EarlierPunch[];
   weeks: PersonWeek[];
   blockers: BlockerCode[];
   noClockIn: NoClockInItem[];

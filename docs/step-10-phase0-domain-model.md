@@ -351,7 +351,7 @@ Below it, greyed, **"Kept outside Home"**: Social Security number, medication re
   { residentId, firstName, lastName, preferredName, dob, room, homeId, homeName, status,
     dnrStatus, allergyStatus, allergies, diet, mobility,
     contacts: [{ contactId, role, name, organization, phone, altPhone, isEmergency }],   // ≤ 20
-    documents: [{ documentId, type, title, completedOn, contentType }],                // 10b: staffCanView, not voided; the newest 50 uploads
+    documents: [{ documentId, type, title, completedOn, contentType }],                // 10b: staffCanView, not voided; the newest 50 uploads, always including the newest DNR order
     documentsTruncated }                                                                // 10b: more staff documents exist
   ```
 - `residents.details` (adminQuery `{ residentId }`; profile grant) → `mhwinId`, `serviceType`, `insuranceTypes`, `details`, contact `email`/`address`, stays (≤ 50), all documents with `staffCanView` and uploader name (10b; voided with More options), the last 24 weights (10b), and the compliance inputs (§5.4).
@@ -390,7 +390,7 @@ Below it, greyed, **"Kept outside Home"**: Social Security number, medication re
 2. **Body** narrowed from `unknown`: `{ orgId: string, documentId: string, disposition: "inline" | "attachment" }`; else 400. Ids travel in the body, not the path.
 3. `ctx.runMutation(internal.residentFiles.authorize, …)`. The caller's identity (`Authorization: Bearer <Convex Auth JWT>`, from `useAuthToken()`) propagates to the mutation, which:
    - `requireMember(ctx, orgId)`;
-   - loads the document: other org, voided, missing → not found; staff: the resident must be `current` at an active home and `staffCanView` true, else not found (staff can't learn a hidden document exists);
+   - loads the document: other org, voided, missing → not found; staff: the resident must be `current` at an active home and `staffCanView` true, and `disposition` must be `"inline"` (**downloads are admin-only**, Baba's default, 10b UI review), else not found (staff can't learn a hidden document exists). Every staff refusal returns before the rate limit and the access row: no token spent, nothing logged;
    - rate limit `residentFileFetch` 600/hour per member;
    - **writes the access row** (`document_view` / `document_download`) before any byte leaves;
    - returns `{ storageId, contentType, filename }`.
@@ -407,7 +407,7 @@ Notes:
 - **Build the Blob yourself with an allow-listed type**: `new Blob([await res.arrayBuffer()], { type })`, where `type` comes from the document row in `faceSheet`/`details` and must be one of the three allowed types (never the response's `Content-Type`). Then `URL.createObjectURL`.
 - **Images only in `<img>`**. **Only `application/pdf` goes into an `<iframe>`** (desktop, in the profile panel) **or a new tab** (phones: iOS renders in-frame PDFs poorly; the window is opened synchronously on tap, then pointed at the Blob URL, for popup blockers). Blob URLs are revoked on close and on the idle lock.
 - **Threat note (corrected).** A `blob:` URL takes the **app's** origin, not Convex's, so a Blob of HTML or SVG opened in a frame or tab would run as the app and could read the auth tokens in localStorage. That is why the type is allow-listed when the Blob is built, images never reach a frame, PDFs reach the browser's PDF viewer only, and the server refuses files whose bytes don't match their type. The serving headers (nosniff, sandbox CSP) protect direct responses, not Blobs.
-- "Download" uses `disposition: "attachment"` and saves the Blob with the generated filename.
+- "Download" (admins only; staff see no Download button, and the route refuses them 404) uses `disposition: "attachment"` and saves the Blob with the generated filename.
 
 - `residentDocuments.voidDocument` (adminMutation `{ documentId, reason }`; `void` is a reserved word, so the export can't be named `void`; the audit action stays `residentDocuments.void`) → audit `{ residentId, documentId, type, reason }`. "Wrong resident" adds: "Upload it to the right resident too."
 - `residentDocuments.setStaffCanView` (adminMutation `{ documentId, staffCanView }`) → audit.
@@ -496,7 +496,7 @@ Not logged: reading the access log (`forOrg`, §5.5) and the Dash due-date count
 | Contacts: name, role, organisation, phones (tap to call) | ✓ | ✓ |
 | Contact email and address | ✓ | ✗ |
 | MHWIN ID, service type, insurance types, identity extras, stays | ✓ | ✗ |
-| Documents | ✓ all; upload, replace, remove, "Staff can view" | only "Staff can view" ones (view/download; the DNR order by default) |
+| Documents | ✓ all; upload, replace, remove, "Staff can view" | only "Staff can view" ones (view only, no download; the DNR order by default) |
 | Compliance due dates, record checklist, weights | ✓ | ✗ |
 | Add, edit, move out, move in, move to another home, entered in error | ✓ | ✗ |
 | Access log, exports, print record | ✓ | ✗ |

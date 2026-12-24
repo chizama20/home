@@ -33,7 +33,10 @@ export const FormsDueCard = ({ now }: { now: number }) => {
         <ClipboardListIcon aria-hidden="true" className="size-4 text-warning" />
         {text}
       </h2>
-      <Link href={orgPath(slug, "residents")} className={cn(buttonVariants({ variant: "outline" }), "h-11 md:h-8")}>
+      <Link
+        href={orgPath(slug, "residents")}
+        aria-describedby="forms-due-heading"
+        className={cn(buttonVariants({ variant: "outline" }), "h-11 md:h-8")}>
         Review
       </Link>
     </section>

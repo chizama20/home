@@ -2,12 +2,20 @@
 // §5.5). Admins only. Reading the log is not itself logged.
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { v } from "convex/values";
+import type { Doc } from "./_generated/dataModel";
+import type { QueryCtx } from "./_generated/server";
+import type { DocumentType } from "./lib/residentDocumentRules";
 import { adminQuery, getOwned } from "./lib/access";
 import { memberName, nameOfMember } from "./lib/members";
 import { checkPageSize, requireResidentGrant } from "./lib/residentAccess";
 import { listName } from "./lib/residentRules";
 import { accessKindValidator, documentTypeValidator } from "./lib/residentValidators";
 import { memberRoleValidator } from "./lib/validators";
+
+// The document's type on a document_view / document_download row, else null.
+async function documentTypeOf(ctx: QueryCtx, row: Doc<"residentAccessLog">): Promise<DocumentType | null> {
+  return row.documentId === undefined ? null : ((await ctx.db.get("residentDocuments", row.documentId))?.type ?? null);
+}
 
 // "Recent access" on a profile, newest first; documentType for the document
 // kinds ("Downloaded the care agreement"). Profile grant.
@@ -41,15 +49,15 @@ export const forResident = adminQuery({
         memberName: member === null ? null : await nameOfMember(ctx, member),
         role: member?.role ?? null,
         kind: row.kind,
-        documentType:
-          row.documentId === undefined ? null : ((await ctx.db.get("residentDocuments", row.documentId))?.type ?? null),
+        documentType: await documentTypeOf(ctx, row),
       });
     }
     return { ...result, page };
   },
 });
 
-// The org-wide log, newest first, optionally one person's. A named
+// The org-wide log, newest first, optionally one person's; documentType for
+// the document kinds. A named
 // exception to the view grant (§7.2 invariant 1): resident names next to who
 // looked, no face-sheet data, admins only.
 export const forOrg = adminQuery({
@@ -60,6 +68,7 @@ export const forOrg = adminQuery({
       at: v.number(),
       memberName: v.union(v.string(), v.null()),
       kind: accessKindValidator,
+      documentType: v.union(documentTypeValidator, v.null()),
       residentName: v.union(v.string(), v.null()),
       homeName: v.union(v.string(), v.null()),
     }),
@@ -82,6 +91,7 @@ export const forOrg = adminQuery({
         at: row._creationTime,
         memberName: await memberName(ctx, row.memberId),
         kind: row.kind,
+        documentType: await documentTypeOf(ctx, row),
         residentName: resident === null ? null : listName(resident),
         homeName: home?.name ?? null,
       });

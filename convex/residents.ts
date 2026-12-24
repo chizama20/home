@@ -13,6 +13,7 @@ import type { QueryCtx } from "./_generated/server";
 import { adminMutation, adminQuery, getOwned, orgMutation, orgQuery } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { appError, duplicateResidentError } from "./lib/errors";
+import { checkFundingAgencyKey } from "./lib/agencies";
 import { localDateString } from "./lib/localTime";
 import { nameOfMember } from "./lib/members";
 import { ANNUAL_KINDS, type ResidentComplianceInputs } from "./lib/residentCompliance";
@@ -122,7 +123,7 @@ const faceSheetValidator = v.object({
     }),
   ),
   // More staff-visible documents exist than the sheet returns (the newest
-  // MAX_STAFF_DOCUMENTS uploads).
+  // MAX_STAFF_DOCUMENTS uploads, always including the newest DNR order).
   documentsTruncated: v.boolean(),
 });
 
@@ -374,8 +375,22 @@ export const faceSheet = orgQuery({
       )
       .order("desc")
       .take(MAX_STAFF_DOCUMENTS + 1);
+    let shown = documents.slice(0, MAX_STAFF_DOCUMENTS);
+    // The newest staff-visible DNR order (by date signed) is never cut off:
+    // it's what staff need in an emergency.
+    const dnrOrders = await ctx.db
+      .query("residentDocuments")
+      .withIndex("by_residentId_and_type_and_voidedAt_and_completedOn", (q) =>
+        q.eq("residentId", resident._id).eq("type", "dnrOrder").eq("voidedAt", undefined),
+      )
+      .order("desc")
+      .take(MAX_DOCUMENTS);
+    const dnr = dnrOrders.find((document) => document.staffCanView);
+    if (dnr !== undefined && !shown.some((document) => document._id === dnr._id)) {
+      shown = [...shown.slice(0, MAX_STAFF_DOCUMENTS - 1), dnr];
+    }
     return {
-      ...toStaffFaceSheet(resident, home, contacts, documents.slice(0, MAX_STAFF_DOCUMENTS)),
+      ...toStaffFaceSheet(resident, home, contacts, shown),
       documentsTruncated: documents.length > MAX_STAFF_DOCUMENTS,
     };
   },
@@ -394,6 +409,8 @@ export const details = adminQuery({
     serviceType: v.union(serviceTypeValidator, v.null()),
     insuranceTypes: v.array(insuranceTypeValidator),
     details: residentDetailsValidator,
+    // null = the org's default agency (agencySettings.get); "none" = no CMHSP.
+    fundingAgencyKey: nullableString,
     contacts: v.array(v.object({ contactId: v.id("residentContacts"), email: nullableString, address: nullableString })),
     stays: v.array(
       v.object({
@@ -492,6 +509,7 @@ export const details = adminQuery({
       serviceType: resident.serviceType ?? null,
       insuranceTypes: resident.insuranceTypes ?? [],
       details: resident.details ?? {},
+      fundingAgencyKey: resident.fundingAgencyKey ?? null,
       contacts: contacts.map((c) => ({ contactId: c._id, email: c.email ?? null, address: c.address ?? null })),
       stays,
       documents,
@@ -556,6 +574,8 @@ export const create = adminMutation({
     room: v.optional(v.string()),
     mhwinId: v.optional(v.string()),
     serviceType: v.optional(serviceTypeValidator),
+    // Unset = the org's default agency; "none" = no CMHSP.
+    fundingAgencyKey: v.optional(v.string()),
     emergency: v.optional(v.boolean()),
     allowDuplicate: v.optional(v.boolean()),
   },
@@ -570,6 +590,8 @@ export const create = adminMutation({
     const preferredName = optionalText(args.preferredName, "preferredName", NAME_MAX);
     const room = optionalText(args.room, "room", ROOM_MAX);
     const mhwinId = args.mhwinId === undefined ? undefined : valueOf(cleanMhwinId(args.mhwinId));
+    const fundingAgencyKey =
+      args.fundingAgencyKey === undefined ? undefined : await checkFundingAgencyKey(ctx, args.fundingAgencyKey, null);
 
     if (args.allowDuplicate !== true) {
       const sameDob = await ctx.db
@@ -611,6 +633,7 @@ export const create = adminMutation({
       ...(room === undefined ? {} : { room }),
       ...(mhwinId === undefined ? {} : { mhwinId }),
       ...(args.serviceType === undefined ? {} : { serviceType: args.serviceType }),
+      ...(fundingAgencyKey === undefined ? {} : { fundingAgencyKey }),
     });
     await ctx.db.insert("residentStays", {
       orgId: ctx.orgId,
@@ -708,7 +731,7 @@ export const updateFaceSheet = adminMutation({
   },
 });
 
-const DETAIL_KEYS = ["mhwinId", "serviceType", "insuranceTypes", "details"] as const;
+const DETAIL_KEYS = ["mhwinId", "serviceType", "insuranceTypes", "details", "fundingAgencyKey"] as const;
 
 // Edits the admin-only fields. Omitted fields stay; null clears.
 export const updateDetails = adminMutation({
@@ -718,6 +741,8 @@ export const updateDetails = adminMutation({
     serviceType: v.optional(v.union(serviceTypeValidator, v.null())),
     insuranceTypes: v.optional(v.union(v.array(insuranceTypeValidator), v.null())),
     details: v.optional(v.union(residentDetailsValidator, v.null())),
+    // null = back to the org's default agency; "none" = no CMHSP.
+    fundingAgencyKey: v.optional(v.union(v.string(), v.null())),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -733,6 +758,10 @@ export const updateDetails = adminMutation({
     if (args.details !== undefined) {
       const cleaned = args.details === null ? {} : valueOf(cleanDetails(args.details));
       next.details = Object.keys(cleaned).length === 0 ? undefined : cleaned;
+    }
+    if (args.fundingAgencyKey !== undefined) {
+      next.fundingAgencyKey =
+        args.fundingAgencyKey === null ? undefined : await checkFundingAgencyKey(ctx, args.fundingAgencyKey, resident);
     }
     const changed = changedFields(resident, next, DETAIL_KEYS);
     if (changed.length === 0) return null;

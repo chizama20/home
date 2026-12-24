@@ -11,11 +11,12 @@ import { timezoneLabel } from "@/features/homes/timezones";
 import { PunchTags } from "@/features/time-clock/components/punch-tags";
 import { shortDate } from "@/features/shifts/lib/shift-format";
 import { cn } from "@/lib/utils";
+import { personBlockers, type PersonBlockerAction } from "../lib/person-actions";
 import {
   approvalText,
-  BLOCKER_TEXT,
   canApprove,
   dayTotalMs,
+  earlierPunchText,
   figuresText,
   historyLine,
   hoursText,
@@ -28,32 +29,31 @@ import {
   segmentText,
   weekLabel,
 } from "../lib/timesheet-view";
-import type { BlockerCode, NoClockInItem, PersonPeriod as PersonPeriodData, PersonSegment } from "../types";
+import type { NoClockInItem, PersonPeriod as PersonPeriodData, PersonSegment } from "../types";
 import { NoClockInList } from "./no-clock-in-list";
 import { ReopenDialog } from "./reopen-dialog";
 import { TONE_CLASS } from "./tone";
 
-type ActionBlocker = Extract<BlockerCode, "stillClockedIn" | "toCheck" | "fixes">;
-
-const BLOCKER_ACTION: Record<ActionBlocker, string> = {
-  stillClockedIn: "Set clock-out",
-  toCheck: "Check",
-  fixes: "Review",
-};
-
-// The person's name: focus moves here when their timesheet opens.
+// The person's name: focus moves here when their timesheet opens, and
+// back here after Approve, Reopen and the review dialog.
 export const PERSON_HEADING_ID = "timesheet-person-heading";
 
-const isActionBlocker = (code: BlockerCode): code is ActionBlocker => code in BLOCKER_ACTION;
+const focusHeading = () => document.getElementById(PERSON_HEADING_ID)?.focus();
 
 interface PersonPeriodProps {
   // undefined while loading.
   data: PersonPeriodData | undefined;
   // Already mapped to words.
   error: string | null;
+  // The client clock: whether an open punch is past due (review M4).
+  now: number;
+  // The org week (the Time page fallback's ?week=).
+  weekStartDay: number;
   onApprove: (expected: { memberId: string; checksum: string }[]) => Promise<void>;
   onReopen: (note: string) => Promise<void>;
-  onBlockerAction: (code: ActionBlocker) => void;
+  // A blocker's action: the Step 8 review dialog in place, Requests, or
+  // the Time page's week.
+  onBlockerAction: (action: PersonBlockerAction) => void;
   // Step 8 Edit punch, offered while the punch isn't locked.
   onEditPunch: (punchId: string) => void;
   onAddClockIn: (item: NoClockInItem) => void;
@@ -66,15 +66,18 @@ interface PersonPeriodProps {
 // One person's pay period (§5.3): totals, what blocks approval, shifts
 // with no clock-in, each day's punches in their home's time, workweeks
 // and the approval history. Approve when clean; Reopen (with a note)
-// under More options once approved.
+// under More options once approved. Keyed by person and period, so no
+// state carries over to another timesheet.
 export const PersonPeriod = (props: PersonPeriodProps) => {
   if (props.error !== null) return <FormAlert>{props.error}</FormAlert>;
   if (props.data === undefined) return <PersonPeriodSkeleton />;
-  return <PersonBody {...props} data={props.data} />;
+  return <PersonBody key={`${props.data.memberId}:${props.data.period.start}`} {...props} data={props.data} />;
 };
 
 const PersonBody = ({
   data,
+  now,
+  weekStartDay,
   onApprove,
   onReopen,
   onBlockerAction,
@@ -97,7 +100,7 @@ const PersonBody = ({
   const approval = approvalText(data.approval, data.timezone);
   const approvable = canApprove(data);
   const approved = data.approval.status === "approved";
-  const blockers = data.blockers.filter((b) => b !== "noClockIn");
+  const blockers = personBlockers(data, now, weekStartDay);
   const otherZone = data.days.some((d) => d.segments.some((s) => s.timezone !== data.timezone));
   const anyLocked = data.days.some((d) => d.segments.some((s) => s.locked));
 
@@ -106,6 +109,7 @@ const PersonBody = ({
     setApproveError(null);
     setBusy(true);
     onApprove([{ memberId: data.memberId, checksum: data.checksum }])
+      .then(focusHeading)
       .catch((err: unknown) => setApproveError(toMessage(err)))
       .finally(() => setBusy(false));
   };
@@ -176,18 +180,18 @@ const PersonBody = ({
             Before approving
           </h3>
           <ul className="space-y-1">
-            {blockers.map((code) => (
-              <li key={code} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                <span className="text-sm">{BLOCKER_TEXT[code]}</span>
-                {isActionBlocker(code) && (
+            {blockers.map((blocker) => (
+              <li key={blocker.code} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <span className="text-sm">{blocker.text}</span>
+                {blocker.action !== null && (
                   <Button
                     variant="outline"
                     size="lg"
                     className="h-11 shrink-0 bg-background md:h-8"
-                    aria-label={`${BLOCKER_ACTION[code]}: ${BLOCKER_TEXT[code]}`}
-                    onClick={() => onBlockerAction(code)}
+                    aria-label={`${blocker.action.label}: ${blocker.text}`}
+                    onClick={() => blocker.action !== null && onBlockerAction(blocker.action)}
                   >
-                    {BLOCKER_ACTION[code]}
+                    {blocker.action.label}
                   </Button>
                 )}
               </li>
@@ -268,7 +272,7 @@ const PersonBody = ({
         </h3>
         {otherZone && (
           <p className="text-xs text-muted-foreground">
-            Days follow {timezoneLabel(data.timezone)} (payroll). Times show in each home&apos;s own time.
+            Days in {timezoneLabel(data.timezone)} time (payroll). Times show in each home&apos;s own time.
           </p>
         )}
         {approved && anyLocked && (
@@ -297,6 +301,47 @@ const PersonBody = ({
           </ul>
         )}
       </section>
+
+      {data.earlierInWorkweek.length > 0 && (
+        <section aria-labelledby="person-earlier" className="space-y-2">
+          <h3 id="person-earlier" className="text-sm font-medium">
+            Earlier in the workweek (counts toward overtime)
+          </h3>
+          <p className="text-xs text-muted-foreground">
+            Worked before this pay period, so paid in the last one. They count toward this period&apos;s first
+            workweek.
+          </p>
+          <ul className="divide-y divide-border rounded-lg border border-border bg-card">
+            {data.earlierInWorkweek.map((punch) => (
+              <li
+                key={punch.punchId}
+                className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4"
+              >
+                <div className="min-w-0 space-y-1">
+                  <p className="text-sm break-words tabular-nums">{earlierPunchText(punch)}</p>
+                  <PunchTags flags={punch.flags} audience="admin" />
+                </div>
+                {punch.locked ? (
+                  <p className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                    <LockIcon aria-hidden="true" className="size-3.5" />
+                    Locked
+                  </p>
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    className="h-11 shrink-0 self-start md:h-8"
+                    aria-label={`Edit punch: ${earlierPunchText(punch)}`}
+                    onClick={() => onEditPunch(punch.punchId)}
+                  >
+                    Edit
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {data.weeks.length > 0 && (
         <section aria-labelledby="person-weeks" className="space-y-2">
@@ -353,6 +398,7 @@ const PersonBody = ({
         onOpenChange={setReopening}
         onReopen={onReopen}
         toMessage={toMessage}
+        finalFocus={() => document.getElementById(PERSON_HEADING_ID) ?? true}
       />
     </div>
   );

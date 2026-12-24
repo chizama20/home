@@ -187,7 +187,7 @@ const TableRow = ({ row, timezone, busy, errors, onOpenPerson, approve }: RowPro
       <td className="px-2 py-2 text-right tabular-nums">{f.overtime}</td>
       <td className="px-2 py-2 text-right font-medium tabular-nums">{f.total}</td>
       <td className="px-2 py-2 text-right whitespace-nowrap text-muted-foreground tabular-nums">
-        {row.scheduledMs > 0 ? hoursText(row.scheduledMs) : "—"}
+        {row.scheduledMs > 0 ? hoursText(row.scheduledMs) : "None"}
         {diff !== null && diff !== "On schedule" && <span className="block text-xs">{diff}</span>}
       </td>
       <td className={cn("px-2 py-2 whitespace-nowrap", TONE_CLASS[state.tone])}>{state.label}</td>

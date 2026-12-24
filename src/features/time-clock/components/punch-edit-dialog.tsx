@@ -275,15 +275,21 @@ const EditForm = ({ punch: live, homes, shifts, busy, onBusyChange, onSave, onAs
 
   return (
     <form className="@container space-y-4" onSubmit={onSubmit} noValidate>
-      {capped && (
+      {locked && (
+        <p role="status" className="rounded-md bg-muted p-3 text-sm text-muted-foreground">
+          {LOCKED_TEXT}
+        </p>
+      )}
+
+      {capped && !locked && (
         <p className="flex items-start gap-2 rounded-md bg-warning/10 p-3 text-sm text-foreground">
           <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
           {EDIT_CAP_TEXT}
         </p>
       )}
-      {errors.form && !capped && <FormAlert>{errors.form}</FormAlert>}
+      {errors.form && !capped && !locked && <FormAlert>{errors.form}</FormAlert>}
 
-      <fieldset disabled={capped} className="space-y-4">
+      <fieldset disabled={capped || locked} className="space-y-4">
         <PunchTimeField
           id="punch-edit-in"
           label="Clock-in"
@@ -424,12 +430,6 @@ const EditForm = ({ punch: live, homes, shifts, busy, onBusyChange, onSave, onAs
       </div>
 
       {history}
-
-      {locked && (
-        <p role="status" className="rounded-md bg-muted p-3 text-sm text-muted-foreground">
-          {LOCKED_TEXT}
-        </p>
-      )}
 
       {changed && !locked && (
         <p role="alert" className="flex items-start gap-2 rounded-md bg-warning/10 p-3 text-sm text-foreground">

@@ -49,6 +49,9 @@ describe("formatHours", () => {
     expect(formatHours(8 * HOUR + 6 * MIN, "decimal")).toBe("8.10 h");
     expect(formatHours(45 * MIN, "decimal")).toBe("0.75 h");
     expect(formatHours(0, "decimal")).toBe("0.00 h");
+    // 1.005 h: toFixed(2) gives "1.00" (the float is just under); the
+    // timesheet's integer hundredths round half-up to 1.01.
+    expect(formatHours(3_618_000, "decimal")).toBe("1.01 h");
     expect(formatHours(-5, "decimal")).toBe("0.00 h");
   });
 

@@ -10,7 +10,9 @@ import {
   buildReopenNote,
   canApprove,
   downloadedText,
+  earlierPunchText,
   figuresText,
+  freezeApproval,
   goLiveNote,
   historyLine,
   hoursText,
@@ -53,6 +55,8 @@ const row = (over: Partial<TimesheetRow> = {}): TimesheetRow => ({
   totalMs: 86.5 * H,
   scheduledMs: 80 * H,
   openSince: null,
+  openDue: null,
+  openPastDue: false,
   labels: { late: 0, unscheduled: 0, edited: 0, missed: 0 },
   approval: { status: "none", version: 0, at: null, byName: null },
   blockers: [],
@@ -143,7 +147,7 @@ describe("status line", () => {
 describe("blockers", () => {
   it("lists each kind with its action, in plain counts", () => {
     expect(blockerLines({ stillClockedIn: 2, toCheck: 1, fixes: 1, noClockIn: 4, shiftRunning: 0 })).toEqual([
-      { code: "stillClockedIn", text: "2 people are still clocked in", action: "Set clock-out" },
+      { code: "stillClockedIn", text: "2 people are still clocked in", action: "See who" },
       { code: "toCheck", text: "1 clock-out to check", action: "Check" },
       { code: "fixes", text: "1 hours fix waiting", action: "Review" },
       { code: "noClockIn", text: "4 shifts with no clock-in", action: "Review" },
@@ -250,6 +254,7 @@ describe("notes", () => {
 describe("person view", () => {
   const seg = (over: Partial<PersonSegment> = {}): PersonSegment => ({
     punchId: "p1",
+    homeId: "h1",
     homeName: "Maple House",
     timezone: TZ,
     clockInAt: at("2027-01-15", "23:00"),
@@ -306,6 +311,8 @@ describe("person view", () => {
       endsAt: at("2027-01-05", "15:00"),
       unscheduledPunch: { punchId: "p1", clockInAt: at("2027-01-05", "06:58"), clockOutAt: at("2027-01-05", "15:04") },
       settled: false,
+      locked: false,
+      lockedByLabel: null,
     };
     expect(unscheduledPunchText(item)).toBe("Jo clocked in at Maple House without this shift: 6:58 AM – 3:04 PM");
     expect(unscheduledPunchText({ ...item, unscheduledPunch: null })).toBeNull();
@@ -354,5 +361,80 @@ describe("a shift still going on", () => {
       { code: "shiftRunning", text: "1 shift is still going on with no clock-in", action: null },
     ]);
     expect(approveAllState(view({ blockers })).reasons).toEqual(["1 shift still going on"]);
+  });
+});
+
+describe("earlierPunchText", () => {
+  it("reads an earlier punch in its home's time with its counted hours", () => {
+    const punch = {
+      punchId: "p0",
+      date: "2026-12-29",
+      homeId: "h1",
+      homeName: "Maple House",
+      timezone: TZ,
+      clockInAt: at("2026-12-29", "07:00"),
+      clockOutAt: at("2026-12-29", "15:00"),
+      countedFrom: at("2026-12-29", "07:00"),
+      countedTo: at("2026-12-29", "15:00"),
+      flags: { late: false, unscheduled: false, missed: false, edited: false, checked: false, reviewNeeded: false },
+      locked: true,
+    };
+    expect(earlierPunchText(punch)).toBe("Tue, Dec 29 · Maple House · 7:00 AM – 3:00 PM · 8.00 h");
+  });
+});
+
+describe("freezeApproval (review M1, S9)", () => {
+  const ready = (n: number) => ({
+    kind: "ready" as const,
+    expected: Array.from({ length: n }, (_, i) => ({ memberId: `m${i}`, checksum: `c${i}` })),
+  });
+
+  it("copies the list, so a live update can't change what the confirm sends", () => {
+    const state = ready(2);
+    const frozen = freezeApproval(state);
+    state.expected[0].checksum = "changed";
+    state.expected.push({ memberId: "m9", checksum: "c9" });
+    expect(frozen?.expected).toEqual([
+      { memberId: "m0", checksum: "c0" },
+      { memberId: "m1", checksum: "c1" },
+    ]);
+  });
+
+  it("sends 200 people per call", () => {
+    const frozen = freezeApproval(ready(450));
+    expect(frozen?.batches.map((b) => b.length)).toEqual([200, 200, 50]);
+    expect(frozen?.batches[2][0].memberId).toBe("m400");
+  });
+
+  it("freezes nothing unless Approve all can run", () => {
+    expect(freezeApproval({ kind: "blocked", expected: [] })).toBeNull();
+  });
+});
+
+describe("status line edge cases (review N7, N9)", () => {
+  it("says what's wrong when only the punch limit blocks", () => {
+    expect(statusLine(view({ status: "blocked", truncated: true }))).toEqual({
+      text: "Too many punches to check at once",
+      tone: "warning",
+    });
+  });
+
+  it("counts real blockers only, with no extra for the limit", () => {
+    const b = { ...noBlockers, toCheck: 2 };
+    expect(statusLine(view({ status: "blocked", truncated: true, blockers: b })).text).toBe("2 things to fix first");
+  });
+});
+
+describe("goLiveNote at the window's edges (review N9)", () => {
+  it("says nothing when the first punch is exactly at the window start", () => {
+    expect(goLiveNote({ period, firstPunchAt: period.windowStartAt }, TZ)).toBeNull();
+  });
+
+  it("says nothing when the first punch is at or after the period end", () => {
+    expect(goLiveNote({ period, firstPunchAt: period.endAt }, TZ)).toBeNull();
+  });
+
+  it("notes a first punch one minute into the window", () => {
+    expect(goLiveNote({ period, firstPunchAt: period.windowStartAt + 60_000 }, TZ)).not.toBeNull();
   });
 });

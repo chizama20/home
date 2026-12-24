@@ -23,3 +23,27 @@ export function validateHomeAddress(address: string): string | null {
   }
   return null;
 }
+
+// Facility details (sub-step F, docs/step-12-phase0-domain-model.md §3.2):
+// admin-only facts about a home, read by Steps 11 and 12.
+export const LICENSE_NUMBER_MAX = 30;
+export const FACILITY_PHONE_MAX = 30;
+export const LICENSEE_NAME_MAX = 80;
+export const LICENSED_CAPACITY_MIN = 1;
+export const LICENSED_CAPACITY_MAX = 20;
+
+export type FacilityTextField = "licenseNumber" | "phone" | "licenseeName" | "localPolicePhone";
+
+export const FACILITY_TEXT_MAX: Record<FacilityTextField, number> = {
+  licenseNumber: LICENSE_NUMBER_MAX,
+  phone: FACILITY_PHONE_MAX,
+  licenseeName: LICENSEE_NAME_MAX,
+  localPolicePhone: FACILITY_PHONE_MAX,
+};
+
+// Error message for a licensed capacity, or null when valid.
+export function validateLicensedCapacity(capacity: number): string | null {
+  return Number.isInteger(capacity) && capacity >= LICENSED_CAPACITY_MIN && capacity <= LICENSED_CAPACITY_MAX
+    ? null
+    : `Enter a number from ${LICENSED_CAPACITY_MIN} to ${LICENSED_CAPACITY_MAX}`;
+}

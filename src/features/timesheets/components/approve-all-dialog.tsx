@@ -17,6 +17,7 @@ import { approveConfirmText } from "../lib/timesheet-view";
 import type { PeriodInfo } from "../types";
 
 interface ApproveAllDialogProps {
+  // How many people the frozen list holds (freezeApproval).
   count: number;
   period: Pick<PeriodInfo, "start" | "end">;
   open: boolean;
@@ -27,9 +28,11 @@ interface ApproveAllDialogProps {
   finalFocus?: ComponentProps<typeof AlertDialogContent>["finalFocus"];
 }
 
-// "Approve 12 people?" before Approve all. A failure (hours changed, a new
-// blocker) shows here with nothing approved, and the dialog stays open; it
-// can't be dismissed while approving.
+// "Approve 12 people?" before Approve all, naming the list frozen when it
+// was pressed. A failure (hours changed, a new blocker) shows here, and
+// the only way on is Close: the page has changed, so the admin reads it
+// again and presses Approve all afresh. Can't be dismissed while
+// approving.
 export const ApproveAllDialog = ({
   count,
   period,
@@ -72,12 +75,20 @@ export const ApproveAllDialog = ({
         </AlertDialogHeader>
         {error !== null && <FormAlert>{error}</FormAlert>}
         <AlertDialogFooter>
-          <AlertDialogCancel size="lg" className="h-11" disabled={busy}>
-            Cancel
-          </AlertDialogCancel>
-          <AlertDialogAction size="lg" className="h-11" onClick={confirm} disabled={busy}>
-            {busy ? "Approving…" : text.action}
-          </AlertDialogAction>
+          {error === null ? (
+            <>
+              <AlertDialogCancel size="lg" className="h-11" disabled={busy}>
+                Cancel
+              </AlertDialogCancel>
+              <AlertDialogAction size="lg" className="h-11" onClick={confirm} disabled={busy}>
+                {busy ? "Approving…" : text.action}
+              </AlertDialogAction>
+            </>
+          ) : (
+            <AlertDialogCancel size="lg" className="h-11">
+              Close
+            </AlertDialogCancel>
+          )}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

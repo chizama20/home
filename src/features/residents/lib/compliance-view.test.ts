@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { checklistRows, formsDueText, recordRows, weightFlag } from "./compliance-view";
+import { checklistRows, formsDueBadge, formsDueById, formsDueText, recordRows, weightFlag } from "./compliance-view";
 
 const base = {
   stay: { admittedOn: "2026-01-05", emergency: false },
@@ -52,6 +52,23 @@ describe("the Dash count", () => {
         "Merritt",
       ),
     ).toBeNull();
+  });
+});
+
+describe("the list badges", () => {
+  it("counts each resident's due forms by id and leaves out the up-to-date", () => {
+    const upToDate = { ...base, assessmentPlanOn: "2026-06-01", careAgreementOn: "2026-06-01", healthAppraisalOn: "2026-06-01" };
+    const due = formsDueById(
+      [
+        { residentId: "r1", ...base },
+        { residentId: "r2", ...upToDate },
+      ],
+      "2026-12-15",
+    );
+    expect(due.get("r1")).toBe(3);
+    expect(due.has("r2")).toBe(false);
+    expect(formsDueBadge(1)).toBe("1 form due");
+    expect(formsDueBadge(3)).toBe("3 forms due");
   });
 });
 

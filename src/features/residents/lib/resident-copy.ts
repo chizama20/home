@@ -212,18 +212,24 @@ export function accessLine(
 }
 
 // The org access log's "what": "Viewed Tess Person", "Opened the Merritt
-// list", "Opened a document of Tess Person".
-export function accessWhat(row: { kind: AccessKind; residentName: string | null; homeName: string | null }): string {
+// list", "Opened the DNR order of Tess Person".
+export function accessWhat(row: {
+  kind: AccessKind;
+  residentName: string | null;
+  homeName: string | null;
+  documentType?: DocumentType | null;
+}): string {
   const resident = row.residentName ?? "a resident";
+  const doc = row.documentType ? documentNoun(row.documentType) : "a document";
   switch (row.kind) {
     case "profile":
       return `Viewed ${resident}`;
     case "list":
       return row.homeName ? `Opened the ${row.homeName} list` : "Opened a residents list";
     case "document_view":
-      return `Opened a document of ${resident}`;
+      return `Opened ${doc} of ${resident}`;
     case "document_download":
-      return `Downloaded a document of ${resident}`;
+      return `Downloaded ${doc} of ${resident}`;
   }
 }
 

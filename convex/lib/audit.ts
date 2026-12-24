@@ -72,7 +72,15 @@ export type AuditAction =
   | "residentDocuments.void"
   | "residentDocuments.setStaffCanView"
   | "residentWeights.add"
-  | "residentWeights.void";
+  | "residentWeights.void"
+  // Sub-step F (shared with Steps 11 and 12). Settings rows: changed keys
+  // always, values only for enums, booleans and numbers (lib/settings.ts).
+  | "agencySettings.materialize"
+  | "agencySettings.save"
+  | "agencySettings.applyPreset"
+  | "agencySettings.resetToPreset"
+  | "members.setCredentials"
+  | "homes.updateFacility";
 
 // The only writer of auditLog (PLAN.md §6). Rows are append-only: nothing
 // patches, replaces or deletes them. Never pass passwords, tokens or token

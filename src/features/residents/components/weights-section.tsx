@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type ComponentProps, type FormEvent } from "react";
 import { PlusIcon, Trash2Icon } from "lucide-react";
 
 import { FormAlert } from "@/components/form-alert";
@@ -50,19 +50,30 @@ interface WeightsSectionProps {
 export const WeightsSection = ({ weights, compliance, firstAdmittedOn, today, canAdd, onAdd, onRemove }: WeightsSectionProps) => {
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<ResidentWeight | null>(null);
+  // While a weight saves, Escape and outside clicks don't close the dialog.
+  const [saving, setSaving] = useState(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const addRef = useRef<HTMLButtonElement>(null);
+  const removed = useRef(false);
   const flag = weightFlag(compliance, today);
+  const canAddHere = canAdd && firstAdmittedOn !== null;
+
+  const add = (measuredOn: string, pounds: number) => {
+    setSaving(true);
+    return onAdd(measuredOn, pounds).finally(() => setSaving(false));
+  };
 
   return (
     <section aria-labelledby="resident-weights" className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 id="resident-weights" className="text-sm font-semibold">
+          <h3 id="resident-weights" ref={headingRef} tabIndex={-1} className="text-sm font-semibold outline-none">
             Weights
           </h3>
           {flag && <ToneBadge tone={flag.chip.tone}>{flag.chip.label}</ToneBadge>}
         </div>
-        {canAdd && firstAdmittedOn && (
-          <Button variant="outline" className="h-11 md:h-8" onClick={() => setAdding(true)}>
+        {canAddHere && (
+          <Button ref={addRef} variant="outline" className="h-11 md:h-8" onClick={() => setAdding(true)}>
             <PlusIcon aria-hidden="true" />
             Add weight
           </Button>
@@ -70,7 +81,7 @@ export const WeightsSection = ({ weights, compliance, firstAdmittedOn, today, ca
       </div>
       {weights.length === 0 ? (
         <p className="rounded-lg border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
-          No weights yet. Weigh once a month.
+          {canAddHere ? "No weights yet. Weigh once a month." : "No weights recorded."}
         </p>
       ) : (
         <ul className="divide-y divide-border rounded-lg border border-border bg-card text-sm">
@@ -81,7 +92,10 @@ export const WeightsSection = ({ weights, compliance, firstAdmittedOn, today, ca
                 variant="ghost"
                 size="icon"
                 className="size-11 md:size-8"
-                onClick={() => setRemoving(weight)}
+                onClick={() => {
+                  removed.current = false;
+                  setRemoving(weight);
+                }}
                 aria-label={`Remove ${poundsText(weight.pounds)} on ${calendarDate(weight.measuredOn)}`}
               >
                 <Trash2Icon aria-hidden="true" />
@@ -92,18 +106,29 @@ export const WeightsSection = ({ weights, compliance, firstAdmittedOn, today, ca
       )}
 
       {firstAdmittedOn && (
-        <Dialog open={adding} onOpenChange={setAdding}>
-          <DialogContent className="sm:max-w-sm">
+        <Dialog open={adding} onOpenChange={(open) => (open || !saving) && setAdding(open)}>
+          <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-sm">
             <DialogHeader>
               <DialogTitle>Add weight</DialogTitle>
               <DialogDescription>In pounds, as read on the scale.</DialogDescription>
             </DialogHeader>
-            <AddWeightForm firstAdmittedOn={firstAdmittedOn} today={today} onAdd={onAdd} onDone={() => setAdding(false)} />
+            <AddWeightForm firstAdmittedOn={firstAdmittedOn} today={today} onAdd={add} onDone={() => setAdding(false)} />
           </DialogContent>
         </Dialog>
       )}
 
-      <RemoveWeightDialog weight={removing} onOpenChange={(open) => !open && setRemoving(null)} onRemove={onRemove} />
+      <RemoveWeightDialog
+        weight={removing}
+        onOpenChange={(open) => !open && setRemoving(null)}
+        onRemove={(weight) =>
+          onRemove(weight).then(() => {
+            removed.current = true;
+          })
+        }
+        // The row's button is gone after a removal: land on Add weight, or
+        // the heading when there's no Add.
+        finalFocus={() => (removed.current ? (addRef.current ?? headingRef.current) : true)}
+      />
     </section>
   );
 };
@@ -195,10 +220,12 @@ const RemoveWeightDialog = ({
   weight,
   onOpenChange,
   onRemove,
+  finalFocus,
 }: {
   weight: ResidentWeight | null;
   onOpenChange: (open: boolean) => void;
   onRemove: (weight: ResidentWeight) => Promise<void>;
+  finalFocus: ComponentProps<typeof AlertDialogContent>["finalFocus"];
 }) => {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -222,7 +249,7 @@ const RemoveWeightDialog = ({
         onOpenChange(open);
       }}
     >
-      <AlertDialogContent>
+      <AlertDialogContent finalFocus={finalFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>Remove this weight?</AlertDialogTitle>
           <AlertDialogDescription>

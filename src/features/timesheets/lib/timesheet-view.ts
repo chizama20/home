@@ -15,6 +15,7 @@ import type {
   ApprovalState,
   ApprovalVersion,
   BlockerCode,
+  EarlierPunch,
   LastExport,
   NoClockInItem,
   PeriodInfo,
@@ -91,8 +92,9 @@ export function statusLine(view: Pick<TimesheetPeriod, "status" | "period" | "bl
       return { text: `In progress · ends ${formatShortDate(view.period.end)}`, tone: "muted" };
     case "blocked": {
       const b = view.blockers;
-      const n = b.stillClockedIn + b.toCheck + b.fixes + b.noClockIn + b.shiftRunning + (view.truncated ? 1 : 0);
-      return { text: `${plural(Math.max(1, n), "thing", "things")} to fix first`, tone: "warning" };
+      const n = b.stillClockedIn + b.toCheck + b.fixes + b.noClockIn + b.shiftRunning;
+      if (n > 0) return { text: `${plural(n, "thing", "things")} to fix first`, tone: "warning" };
+      return { text: view.truncated ? "Too many punches to check at once" : "Something to fix first", tone: "warning" };
     }
     case "ready":
       return { text: "Ready to approve", tone: "neutral" };
@@ -130,7 +132,8 @@ export function blockerLines(blockers: TimesheetPeriod["blockers"]): BlockerLine
     lines.push({
       code: "stillClockedIn",
       text: `${plural(blockers.stillClockedIn, "person is", "people are")} still clocked in`,
-      action: "Set clock-out",
+      // Some may still be on shift: the people view says who can be set.
+      action: "See who",
     });
   }
   if (blockers.toCheck > 0) {
@@ -193,7 +196,7 @@ export const BLOCKER_TEXT: Record<BlockerCode, string> = {
   fixes: "Hours fix waiting",
   noClockIn: "Shift with no clock-in",
   shiftRunning: "Shift still going on with no clock-in",
-  truncated: "Too many punches to check. Contact support.",
+  truncated: "Too many punches in this period to check here. Contact support.",
 };
 
 // A row's state in words, never color alone.
@@ -258,6 +261,24 @@ export function approveAllState(
   return reasons.length > 0 ? { kind: "blocked", reasons, expected: [] } : { kind: "ready", reasons: [], expected };
 }
 
+// Approve all sends at most this many people per call (the server's cap).
+export const APPROVE_BATCH = 200;
+
+export type FrozenApproval = {
+  // Who the confirm names and approves: copied when Approve all is
+  // pressed, so a live update can't change what's sent behind the dialog.
+  expected: { memberId: string; checksum: string }[];
+  batches: { memberId: string; checksum: string }[][];
+};
+
+export function freezeApproval(state: Pick<ApproveAllState, "kind" | "expected">): FrozenApproval | null {
+  if (state.kind !== "ready" || state.expected.length === 0) return null;
+  const expected = state.expected.map((e) => ({ memberId: e.memberId, checksum: e.checksum }));
+  const batches: FrozenApproval["batches"] = [];
+  for (let i = 0; i < expected.length; i += APPROVE_BATCH) batches.push(expected.slice(i, i + APPROVE_BATCH));
+  return { expected, batches };
+}
+
 // The approve-all confirm.
 export function approveConfirmText(count: number, period: Pick<PeriodInfo, "start" | "end">) {
   return {
@@ -282,6 +303,11 @@ export function segmentText(seg: PersonSegment): { range: string; continued: boo
 // "Sched 7:00 AM – 3:00 PM", or "Not scheduled".
 export const segmentScheduleText = (seg: PersonSegment) =>
   seg.shift === undefined ? "Not scheduled" : `Sched ${formatShiftRange(seg.shift.startsAt, seg.shift.endsAt, seg.timezone)}`;
+
+// "Tue, Dec 29 · Maple House · 7:00 AM – 3:00 PM · 8.00 h": a punch from
+// before the period that counts toward its first workweek's overtime.
+export const earlierPunchText = (p: EarlierPunch) =>
+  `${formatShortDate(p.date)} · ${p.homeName} · ${formatPunchClock(p.countedFrom, p.timezone)} – ${formatPunchClock(p.countedTo, p.timezone)} · ${hoursText(p.countedTo - p.countedFrom)} h`;
 
 export const dayTotalMs = (segments: readonly PersonSegment[]) =>
   segments.reduce((sum, s) => sum + s.regularMs + s.overtimeMs, 0);

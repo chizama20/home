@@ -49,6 +49,7 @@ const RESIDENT: ResidentRecord = {
   serviceType: "IDD",
   insuranceTypes: ["medicaid"],
   details: { veteran: true, formerAddress: "ADMIN-ADDRESS" },
+  fundingAgencyKey: "ADMIN-AGENCY",
 };
 
 const CONTACT: ContactRecord = {

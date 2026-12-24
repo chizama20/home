@@ -230,7 +230,13 @@ type Ids = {
   // A stored file no document uses yet.
   storageId: Id<"_storage">;
 };
-type Entry = { staff: "allowed" | "FORBIDDEN"; run: (c: Client, orgId: Id<"orgs">, ids: Ids) => Promise<unknown> };
+// `idFree`: takes no record ids, so "another org's ids" doesn't apply; its
+// org scoping is tested on its own.
+type Entry = {
+  staff: "allowed" | "FORBIDDEN";
+  idFree?: true;
+  run: (c: Client, orgId: Id<"orgs">, ids: Ids) => Promise<unknown>;
+};
 
 const MATRIX: Record<string, Entry> = {
   "residents.openList": {
@@ -351,6 +357,11 @@ const MATRIX: Record<string, Entry> = {
     run: (c, orgId, i) =>
       c.mutation(api.residentWeights.add, { orgId, residentId: i.residentId, measuredOn: "2026-01-02", pounds: 150 }),
   },
+  "homes.listArchived": {
+    staff: "FORBIDDEN",
+    idFree: true,
+    run: (c, orgId) => c.query(api.homes.listArchived, { orgId }),
+  },
   "residentWeights.voidWeight": {
     staff: "FORBIDDEN",
     run: (c, orgId, i) => c.mutation(api.residentWeights.voidWeight, { orgId, weightId: i.weightId }),
@@ -406,6 +417,8 @@ describe("access by org and role", () => {
       ...Object.keys(residentAccessModule).map((name) => `residentAccess.${name}`),
       ...Object.keys(residentDocumentsModule).map((name) => `residentDocuments.${name}`),
       ...Object.keys(residentWeightsModule).map((name) => `residentWeights.${name}`),
+      // The Residents screen's archived-home picker.
+      "homes.listArchived",
     ];
     expect(Object.keys(MATRIX).sort()).toEqual(exported.sort());
   });
@@ -419,7 +432,7 @@ describe("access by org and role", () => {
     },
   );
 
-  test.each(Object.entries(MATRIX))("another org's ids → NOT_FOUND: %s", async (_name, entry) => {
+  test.each(Object.entries(MATRIX).filter(([, e]) => e.idFree !== true))("another org's ids → NOT_FOUND: %s", async (_name, entry) => {
     const t = newTestWithComponents();
     const { orgB, ids } = await matrixFixture(t);
     await expectCode(entry.run(orgB.admin.client, orgB.orgId, ids), "NOT_FOUND");
@@ -432,6 +445,29 @@ describe("access by org and role", () => {
     for (const name of ["residents.moveIn", "residents.moveToHome", "residents.create"]) {
       await expectCode(MATRIX[name].run(orgA.admin.client, orgA.orgId, foreign), "NOT_FOUND");
     }
+  });
+
+  test("homes.listArchived lists only this org's archived homes, newest first; admins can open their registers", async () => {
+    const t = newTestWithComponents();
+    const { orgA, orgB, ids } = await matrixFixture(t);
+    const admin = orgA.admin.client;
+    const old = await secondHome(orgA, "Old");
+    await admin.mutation(api.homes.archive, { orgId: orgA.orgId, homeId: old });
+    await admin.mutation(api.residents.moveOut, { orgId: orgA.orgId, residentId: ids.residentId, dischargedOn: today() });
+    await admin.mutation(api.homes.archive, { orgId: orgA.orgId, homeId: ids.dixie });
+    const archivedB = await secondHome(orgB, "B-old");
+    await orgB.admin.client.mutation(api.homes.archive, { orgId: orgB.orgId, homeId: archivedB });
+
+    const rows = await admin.query(api.homes.listArchived, { orgId: orgA.orgId });
+    expect(rows.map((r) => r._id)).toEqual([ids.dixie, old]);
+    expect(Object.keys(rows[0]).sort()).toEqual(["_id", "archivedAt", "name", "timezone"]);
+    expect(await orgB.admin.client.query(api.homes.listArchived, { orgId: orgB.orgId })).toHaveLength(1);
+    await expectCode(orgB.admin.client.query(api.homes.listArchived, { orgId: orgA.orgId }), "FORBIDDEN");
+
+    await admin.mutation(api.residents.openList, { orgId: orgA.orgId, homeId: old });
+    await expect(
+      admin.query(api.residents.register, { orgId: orgA.orgId, homeId: old, paginationOpts: PAGE }),
+    ).resolves.toMatchObject({ page: [] });
   });
 
   test("another org's orgId is FORBIDDEN (not a member)", async () => {

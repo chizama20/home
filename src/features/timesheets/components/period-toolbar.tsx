@@ -19,7 +19,8 @@ interface PeriodToolbarProps {
 // Which pay period is showing and how to move, like the week toolbar on
 // Shifts: arrows, the dates, and "Latest" to jump back. Every control
 // stays enabled so focus never drops out from under a keyboard user; a
-// period still running reads "In progress" on the page.
+// period still running reads "In progress" on the page. The page
+// announces the new period (its live region outlives this toolbar).
 export const PeriodToolbar = ({ period, rulesLabel, onPrevious, onNext, onLatest }: PeriodToolbarProps) => (
   <div className="space-y-1">
     <div className="flex flex-wrap items-center gap-2">
@@ -33,7 +34,7 @@ export const PeriodToolbar = ({ period, rulesLabel, onPrevious, onNext, onLatest
           <span className="sr-only">Next pay period</span>
         </Button>
       </div>
-      <h2 aria-live="polite" className="min-w-0 text-sm font-semibold tabular-nums sm:text-base">
+      <h2 className="min-w-0 text-sm font-semibold tabular-nums sm:text-base">
         {periodTitle(period)}
       </h2>
       <span className="text-sm text-muted-foreground">{rulesLabel}</span>

@@ -66,7 +66,7 @@ export const NoClockInList = ({
               </span>
             </p>
             {unlinked !== null && !item.settled && <p className="text-xs text-muted-foreground">{unlinked}</p>}
-            {item.locked === true ? (
+            {item.locked ? (
               <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
                 <LockIcon aria-hidden="true" className="mt-px size-3.5 shrink-0" />
                 {item.settled && "Marked didn't work. "}

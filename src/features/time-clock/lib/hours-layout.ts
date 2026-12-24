@@ -1,5 +1,6 @@
 import { formatShortDate, localDateString, weekBounds } from "../../../../convex/lib/localTime";
 import { formatShiftRange, formatWeekday } from "../../../../convex/lib/shiftFormat";
+import { formatHours as formatDecimalHours } from "../../../../convex/lib/timesheetMath";
 import type { MyPunch, PunchFlags, PunchListRow, ShiftTimes } from "../types";
 import { formatElapsed, formatPunchClock, punchTags, type TagAudience } from "./clock-copy";
 
@@ -7,15 +8,14 @@ import { formatElapsed, formatPunchClock, punchTags, type TagAudience } from "./
 // the admin punch list by person, and the words on each row. Every time
 // reads in the punch's own home zone.
 
-const HOUR = 3_600_000;
-
 // How hours read (Baba, Dec 22): staff see "8 h 6 m" (easier to read);
-// admins see 2 decimals, "8.10 h", as payroll and the export use them.
+// admins see 2 decimals, "8.10 h", rounded exactly as timesheets, payroll
+// and the export do (integer hundredths, half-up; never toFixed's floats).
 export type HoursStyle = "hm" | "decimal";
 
 export function formatHours(ms: number, style: HoursStyle): string {
   if (style === "hm") return formatElapsed(ms);
-  return `${(Math.max(0, ms) / HOUR).toFixed(2)} h`;
+  return formatDecimalHours(Math.max(0, ms));
 }
 
 // A punch's day: the local date of its clock-in in its home's zone.

@@ -7,7 +7,7 @@ import { appError } from "./lib/errors";
 import { localDateString } from "./lib/localTime";
 import { periodContaining, previousPeriod } from "./lib/payPeriods";
 import { exportFilename, exportName, genericRows, toCsv } from "./lib/payrollExport";
-import { cleanPunchNote } from "./lib/punchRules";
+import { cleanPunchNote, isPastDue, missedClockOutDue } from "./lib/punchRules";
 import {
   approvalLabel,
   approvedRangesOf,
@@ -115,6 +115,37 @@ type OrgCtx = QueryCtx & { orgId: Id<"orgs">; org: Doc<"orgs"> };
 function floorQuarter(ms: number): number {
   return Math.floor(ms / QUARTER_HOUR_MS) * QUARTER_HOUR_MS;
 }
+
+// The member's open punch touching the window, with its missed clock-out
+// due (Step 8 rule: shift end + 30 min, or 12 h unscheduled) and whether
+// it's past due at `now` (now15 in queries): before then the UI says "still
+// on shift", after it "missed clock-out". One shift read.
+async function openPunchView(ctx: QueryCtx, evaluation: MemberPeriod, now: number) {
+  const punch = evaluation.windowPunches.find((p) => p.status === "open");
+  if (punch === undefined) return null;
+  const shift = punch.shiftId === undefined ? null : await ctx.db.get("shifts", punch.shiftId);
+  const home = await ctx.db.get("homes", punch.homeId);
+  return {
+    punchId: punch._id,
+    homeId: punch.homeId,
+    timezone: home?.timezone ?? "",
+    clockInAt: punch.clockInAt,
+    due: missedClockOutDue(punch, shift),
+    pastDue: isPastDue(punch, shift, now),
+  };
+}
+
+const openPunchValidator = v.union(
+  v.object({
+    punchId: v.id("punches"),
+    homeId: v.id("homes"),
+    timezone: v.string(),
+    clockInAt: v.number(),
+    due: v.union(v.number(), v.null()),
+    pastDue: v.boolean(),
+  }),
+  v.null(),
+);
 
 function emptyInput(truncated: boolean): MemberInput {
   return { punches: [], shifts: [], reviews: new Map(), fixPunchIds: new Set(), truncated };
@@ -283,6 +314,10 @@ export const period = adminQuery({
         active: v.boolean(),
         ...figureFields,
         openSince: v.union(v.number(), v.null()),
+        // The open punch's missed clock-out due and whether now15 is past
+        // it ("still on shift" before, "missed clock-out" after).
+        openDue: v.union(v.number(), v.null()),
+        openPastDue: v.boolean(),
         labels: rowLabelsValidator,
         approval: approvalStateValidator,
         blockers: v.array(blockerCodeValidator),
@@ -304,6 +339,7 @@ export const period = adminQuery({
     const rows = [];
     for (const person of people) {
       const { evaluation, approvedRow, member } = person;
+      const open = await openPunchView(ctx, evaluation, now);
       if (approvedRow === null) {
         if (evaluation.openSince !== null) blockers.stillClockedIn++;
         blockers.toCheck += evaluation.counts.toCheck;
@@ -325,6 +361,8 @@ export const period = adminQuery({
         totalMs: figures.totalMs,
         scheduledMs: figures.scheduledMs,
         openSince: evaluation.openSince,
+        openDue: open?.due ?? null,
+        openPastDue: open?.pastDue ?? false,
         labels: evaluation.labels,
         approval: approvalState(person.rows, names.name),
         blockers: approvedRow === null ? evaluation.blockers : [],
@@ -388,12 +426,14 @@ export const person = adminQuery({
     timezone: v.string(),
     ...figureFields,
     openSince: v.union(v.number(), v.null()),
+    openPunch: openPunchValidator,
     days: v.array(
       v.object({
         date: v.string(),
         segments: v.array(
           v.object({
             punchId: v.id("punches"),
+            homeId: v.id("homes"),
             homeName: v.string(),
             timezone: v.string(),
             clockInAt: v.number(),
@@ -415,6 +455,7 @@ export const person = adminQuery({
       v.object({
         punchId: v.id("punches"),
         date: v.string(),
+        homeId: v.id("homes"),
         homeName: v.string(),
         timezone: v.string(),
         clockInAt: v.number(),
@@ -499,6 +540,7 @@ export const person = adminQuery({
       const shift = punch.shiftId === undefined ? undefined : shiftById.get(punch.shiftId);
       return {
         punchId: punch._id,
+        homeId: punch.homeId,
         homeName: home?.name ?? "",
         timezone: home?.timezone ?? pc.timezone,
         clockInAt: punch.clockInAt,
@@ -527,6 +569,7 @@ export const person = adminQuery({
       earlierInWorkweek.push({
         punchId: punch._id,
         date: localDateString(countedFrom, pc.timezone),
+        homeId: punch.homeId,
         homeName: home?.name ?? "",
         timezone: home?.timezone ?? pc.timezone,
         clockInAt: punch.clockInAt,
@@ -556,6 +599,7 @@ export const person = adminQuery({
       totalMs: figures.totalMs,
       scheduledMs: figures.scheduledMs,
       openSince: evaluation.openSince,
+      openPunch: await openPunchView(ctx, evaluation, now),
       days: [...days].map(([date, daySegments]) => ({ date, segments: daySegments })),
       earlierInWorkweek,
       weeks: approvedRow === null ? evaluation.hours.weeks : approvedRow.snapshot.weeks,

@@ -82,7 +82,24 @@ export type AppErrorField =
   | "title"
   | "completedOn"
   | "measuredOn"
-  | "pounds";
+  | "pounds"
+  // Sub-step F: funding agencies (lib/agencyPresets.ts AgencyField), the
+  // resident's agency, member credentials, home facility fields ("phone"
+  // above serves the facility phone).
+  | "agencyName"
+  | "shortName"
+  | "caseNumberLabel"
+  | "orrPhone"
+  | "orrFax"
+  | "orrEmail"
+  | "orrHours"
+  | "defaultAgencyKey"
+  | "fundingAgencyKey"
+  | "credentials"
+  | "licenseNumber"
+  | "licensedCapacity"
+  | "licenseeName"
+  | "localPolicePhone";
 
 export type AppErrorData = {
   code: AppErrorCode;

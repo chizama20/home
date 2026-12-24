@@ -159,6 +159,12 @@ describe("recent access", () => {
     expect(accessWhat({ kind: "profile", residentName: "Tess Person", homeName: "Merritt" })).toBe("Viewed Tess Person");
     expect(accessWhat({ kind: "list", residentName: null, homeName: "Merritt" })).toBe("Opened the Merritt list");
     expect(accessWhat({ kind: "list", residentName: null, homeName: null })).toBe("Opened a residents list");
+    expect(accessWhat({ kind: "document_view", residentName: "Tess Person", homeName: null, documentType: "dnrOrder" })).toBe(
+      "Opened the DNR order of Tess Person",
+    );
+    expect(accessWhat({ kind: "document_download", residentName: "Tess Person", homeName: null, documentType: null })).toBe(
+      "Downloaded a document of Tess Person",
+    );
   });
 });
 
