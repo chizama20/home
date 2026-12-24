@@ -1,12 +1,7 @@
-"use client";
+import { OrgRedirect } from "@/features/orgs/components/org-redirect";
+import { ORG_PICKER_PARAM } from "@/features/orgs/sections";
 
-import { UserButton } from "@/features/auth/components/user-button";
-
-export default function Home() {
-  return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-gradient-to-b from-[#2e026d] to-[#15162c]">
-      <p className="text-2xl text-white">Welcome to your new app!</p>
-      <UserButton />
-    </div>
-  );
+export default async function Home({ searchParams }: PageProps<"/">) {
+  const { [ORG_PICKER_PARAM]: pick } = await searchParams;
+  return <OrgRedirect pick={pick !== undefined} />;
 }

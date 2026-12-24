@@ -1,206 +1,216 @@
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { FcGoogle } from "react-icons/fc";
-import { CheckIcon, TriangleAlertIcon, XIcon } from "lucide-react";
-import { useAuthActions } from "@convex-dev/auth/react";
-import { ConvexError } from "convex/values";
 
-import { cn } from "@/lib/utils";
+import { FormAlert } from "@/components/form-alert";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
-import {
-    Card,
-    CardContent,
-    CardHeader,
-    CardDescription,
-    CardTitle,
-} from "@/components/ui/card";
-import { SignInFlow } from "../types";
-import {
-    meetsPasswordRequirements,
-    passwordRequirements,
-} from "../../../../convex/passwordRequirements";
+import { useInvitePreview } from "@/features/invites/api/use-invite-preview";
+import { meetsPasswordRequirements } from "../../../../convex/passwordRequirements";
+import { useAuthFlows } from "../api/use-auth-flows";
+import { getAuthError } from "../lib/auth-error";
+import type { AuthStepProps } from "../types";
+import { AuthCard } from "./auth-card";
+import { AuthField } from "./auth-field";
+import { AuthLinkButton } from "./auth-link-button";
+import { GoogleButton } from "./google-button";
+import { InviteEmailHint } from "./invite-email-hint";
+import { PasswordChecklist } from "./password-checklist";
 
-interface SignUpCardProps {
-    setState: (state: SignInFlow) => void;
+type FormError = { message: string; maybeExistingAccount: boolean };
+
+interface SignUpCardProps extends AuthStepProps {
+  // Set when sign-up will continue to an invite (?redirectTo=/invite/...).
+  inviteToken: string | null;
 }
 
-export const SignUpCard = ({ setState }: SignUpCardProps) => {
-    const { signIn } = useAuthActions();
-    const router = useRouter();
+export const SignUpCard = ({
+  email: initialEmail,
+  autoFocus,
+  destination,
+  onSignedIn,
+  onViewChange,
+  inviteToken,
+}: SignUpCardProps) => {
+  const flows = useAuthFlows();
+  // Live invites only; an unknown or dead link gets no hint (and the email
+  // field isn't described by an empty one).
+  const { data: invitePreview } = useInvitePreview(inviteToken);
 
-    const [firstName, setFirstName] = useState("");
-    const [lastName, setLastName] = useState("");
-    const [email, setEmail] = useState("");
-    const [password, setPassword] = useState("");
-    const [confirmPassword, setConfirmPassword] = useState("");
-    const [error, setError] = useState("");
-    const [pending, setPending] = useState(false);
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [email, setEmail] = useState(initialEmail);
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [emailBlurred, setEmailBlurred] = useState(false);
+  const [formError, setFormError] = useState<FormError | null>(null);
+  const [pending, setPending] = useState(false);
 
-    const passwordsMatch = password === confirmPassword;
+  const passwordsMatch = password === confirmPassword;
+  const showMismatch = !!confirmPassword && !passwordsMatch;
 
-    const onPasswordSignUp = (e: React.FormEvent<HTMLFormElement>) => {
-        e.preventDefault();
-        setError("");
+  const clearErrors = () => {
+    setEmailError(null);
+    setFormError(null);
+  };
 
-        if (!firstName.trim() || !lastName.trim()) {
-            setError("Please enter your first and last name");
-            return;
-        }
+  const showFormError = (message: string) =>
+    setFormError({ message, maybeExistingAccount: false });
 
-        if (!meetsPasswordRequirements(password)) {
-            setError("Password does not meet the requirements");
-            return;
-        }
+  const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    clearErrors();
 
-        if (!passwordsMatch) {
-            setError("Passwords do not match");
-            return;
-        }
+    if (!firstName.trim() || !lastName.trim()) {
+      showFormError("Enter your first and last name.");
+      return;
+    }
+    if (!meetsPasswordRequirements(password)) {
+      showFormError("Your password doesn't meet the requirements below.");
+      return;
+    }
+    if (!passwordsMatch) {
+      showFormError("Passwords don't match.");
+      return;
+    }
 
-        setPending(true);
-        signIn("password", {
-            firstName: firstName.trim(),
-            lastName: lastName.trim(),
-            email,
-            password,
-            flow: "signUp",
-        })
-            .then(() => router.replace("/"))
-            .catch((err) => {
-                setError(
-                    err instanceof ConvexError
-                        ? String(err.data)
-                        : "Could not create account. This email may already be in use."
-                );
-            })
-            .finally(() => setPending(false));
-    };
+    setPending(true);
+    const trimmed = email.trim();
+    flows
+      .signUp({
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        email: trimmed,
+        password,
+      })
+      .then((signedIn) => {
+        if (signedIn) onSignedIn();
+        else onViewChange({ step: "verify", email: trimmed, from: "signUp" }, trimmed);
+      })
+      .catch((err: unknown) => {
+        const error = getAuthError(err, "signUp");
+        if (error.field === "email") setEmailError(error.message);
+        else setFormError(error);
+        setPending(false);
+      });
+  };
 
-    const onProviderSignIn = (provider: "google") => {
-        setError("");
-        setPending(true);
-        signIn(provider)
-            .catch(() => setError("Could not sign in with Google"))
-            .finally(() => setPending(false));
-    };
+  const onGoogle = () => {
+    clearErrors();
+    setPending(true);
+    flows.google(destination()).catch((err: unknown) => {
+      showFormError(getAuthError(err, "google").message);
+      setPending(false);
+    });
+  };
 
-    return (
-        <Card className="w-full h-full p-8 shadow-xl">
-            <CardHeader className="px-0 pt-0">
-                <CardTitle className="text-2xl font-semibold">
-                    Sign up to continue
-                </CardTitle>
-                <CardDescription>
-                    Use your email or another service to continue
-                </CardDescription>
-            </CardHeader>
-            {!!error && (
-                <div className="flex items-center gap-x-2 rounded-md bg-red-50 p-3 text-sm text-red-600">
-                    <TriangleAlertIcon className="size-4 shrink-0" />
-                    <p>{error}</p>
-                </div>
-            )}
-            <CardContent className="space-y-5 px-0 pb-0">
-                <form className="space-y-3" onSubmit={onPasswordSignUp}>
-                    <div className="grid grid-cols-2 gap-3">
-                        <Input
-                            disabled={pending}
-                            value={firstName}
-                            onChange={(e) => setFirstName(e.target.value)}
-                            placeholder="First name"
-                            autoComplete="given-name"
-                            maxLength={50}
-                            className="h-10"
-                            required
-                        />
-                        <Input
-                            disabled={pending}
-                            value={lastName}
-                            onChange={(e) => setLastName(e.target.value)}
-                            placeholder="Last name"
-                            autoComplete="family-name"
-                            maxLength={50}
-                            className="h-10"
-                            required
-                        />
-                    </div>
-                    <Input
-                        disabled={pending}
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="Email"
-                        type="email"
-                        className="h-10"
-                        required
-                    />
-                    <Input
-                        disabled={pending}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Password"
-                        type="password"
-                        className="h-10"
-                        required
-                    />
-                    <ul className="space-y-1 text-xs">
-                        {passwordRequirements.map((requirement) => {
-                            const met = requirement.test(password);
-                            return (
-                                <li
-                                    key={requirement.label}
-                                    className={cn(
-                                        "flex items-center gap-x-1.5 transition-colors",
-                                        met ? "text-emerald-600" : "text-muted-foreground"
-                                    )}
-                                >
-                                    {met ? <CheckIcon className="size-3.5" /> : <XIcon className="size-3.5" />}
-                                    {requirement.label}
-                                </li>
-                            );
-                        })}
-                    </ul>
-                    <Input
-                        disabled={pending}
-                        value={confirmPassword}
-                        onChange={(e) => setConfirmPassword(e.target.value)}
-                        placeholder="Confirm password"
-                        type="password"
-                        className="h-10"
-                        aria-invalid={!!confirmPassword && !passwordsMatch}
-                        required
-                    />
-                    {!!confirmPassword && !passwordsMatch && (
-                        <p className="text-xs text-red-600">Passwords do not match</p>
-                    )}
-                    <Button type="submit" size="lg" className="w-full h-10" disabled={pending}>
-                        Continue
-                    </Button>
-                </form>
-                <Separator />
-                <div className="flex flex-col gap-y-2.5">
-                    <Button
-                        variant="outline"
-                        size="lg"
-                        className="w-full h-10 relative"
-                        disabled={pending}
-                        onClick={() => onProviderSignIn("google")}
-                    >
-                        <FcGoogle className="size-5 absolute left-3" />
-                        Continue with Google
-                    </Button>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                    Already have an account?{" "}
-                    <span
-                        onClick={() => setState("signIn")}
-                        className="text-sky-700 hover:underline cursor-pointer"
-                    >
-                        Sign in
-                    </span>
-                </p>
-            </CardContent>
-        </Card>
-    );
+  return (
+    <AuthCard
+      title="Create your account"
+      description="We'll email you a code to confirm it's you."
+    >
+      {formError && (
+        <FormAlert
+          action={
+            formError.maybeExistingAccount ? (
+              <AuthLinkButton
+                className="text-sm"
+                onClick={() => onViewChange({ step: "reset" }, email.trim())}
+              >
+                Forgot password?
+              </AuthLinkButton>
+            ) : undefined
+          }
+        >
+          {formError.message}
+        </FormAlert>
+      )}
+      <form className="space-y-4" onSubmit={onSubmit}>
+        <div className="grid grid-cols-2 gap-3">
+          <AuthField
+            id="sign-up-first-name"
+            label="First name"
+            value={firstName}
+            onChange={(e) => setFirstName(e.target.value)}
+            disabled={pending}
+            autoComplete="given-name"
+            maxLength={50}
+            autoFocus={autoFocus}
+            required
+          />
+          <AuthField
+            id="sign-up-last-name"
+            label="Last name"
+            value={lastName}
+            onChange={(e) => setLastName(e.target.value)}
+            disabled={pending}
+            autoComplete="family-name"
+            maxLength={50}
+            required
+          />
+        </div>
+        <AuthField
+          id="sign-up-email"
+          label="Email"
+          type="email"
+          value={email}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            setEmailError(null);
+          }}
+          onBlur={() => setEmailBlurred(true)}
+          error={emailError}
+          hint={
+            invitePreview && (
+              <InviteEmailHint
+                maskedEmail={invitePreview.maskedEmail}
+                email={email}
+                checkMatch={emailBlurred}
+              />
+            )
+          }
+          disabled={pending}
+          autoComplete="email"
+          autoCapitalize="none"
+          spellCheck={false}
+          required
+        />
+        <AuthField
+          id="sign-up-password"
+          label="Password"
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          disabled={pending}
+          autoComplete="new-password"
+          hint={<PasswordChecklist password={password} />}
+          required
+        />
+        <AuthField
+          id="sign-up-confirm-password"
+          label="Confirm password"
+          type="password"
+          value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)}
+          error={showMismatch ? "Passwords don't match." : null}
+          disabled={pending}
+          autoComplete="new-password"
+          required
+        />
+        <Button type="submit" size="lg" className="h-11 w-full" disabled={pending}>
+          {pending ? "Creating account…" : "Create account"}
+        </Button>
+      </form>
+      <Separator />
+      <GoogleButton onClick={onGoogle} disabled={pending} />
+      <p className="text-xs text-muted-foreground">
+        Already have an account?{" "}
+        <AuthLinkButton
+          disabled={pending}
+          onClick={() => onViewChange({ step: "signIn" }, email.trim())}
+        >
+          Sign in
+        </AuthLinkButton>
+      </p>
+    </AuthCard>
+  );
 };
